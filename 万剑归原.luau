@@ -1,4 +1,6 @@
---// VẠN KIẾM QUY TÔNG v6 (MODEL KIẾM 3D MỚI + VFX ĐẸP HƠN)
+--// VẠN KIẾM QUY TÔNG v7 (MÚA KIẾM BAY LƯỢN)
+--// v7: combo 5 đòn dạng múa kiếm - vòng cung rộng, xen kẽ trái/phải/trên/dưới, chốt hạ bằng vòng kiếm xoay tròn (arcs).
+--// Thêm "bóng mờ lưỡi kiếm" (afterimage) chạy dọc theo quỹ đạo chém để tạo cảm giác nhiều vòng cung chồng lên nhau.
 --// v6: kiếm dựng khối thật (thân thép phản chiếu, viền neon, rãnh sáng, chắn cánh cong, ngọc, chuôi quấn, tua đuôi) + bụi năng lượng dọc lưỡi + va chạm nhiều lớp.
 --// v5: sprite tô cọ nhúng sẵn (nét chém, khói, vòng sóng, sao nổ). Cần writefile + getcustomasset; không có thì tự dùng hiệu ứng cũ.
 --// Gộp: Skill + M1 (4 kiếm cầm tay, combo 3 hit) + Skin + VFX mềm (beam / glow / particle, chuyển động sin)
@@ -1740,10 +1742,34 @@ local function crescent(root, o)
 	end)
 end
 
+-- Combo múa kiếm: 5 đòn vòng cung rộng xen kẽ (trái/phải/chéo/dưới lên), càng về sau cung càng rộng,
+-- "arcs" = số vệt chém phụ bắn thêm quanh đòn chính (tạo cảm giác xoay tròn nhiều lớp), chốt hạ xoay full vòng.
+-- Bóng mờ lưỡi kiếm: chụp lại vệt kiếm tại các thời điểm trong lúc vung, tạo cảm giác múa nhiều vòng cung chồng nhau
+local function ghostBlade(posA, posB, color)
+	local p = newPart({ Transparency = 1, Size = Vector3.one * 0.1, CFrame = CFrame.new((posA + posB) / 2) })
+	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+	a0.WorldPosition, a1.WorldPosition = posA, posB
+	a0.Parent, a1.Parent = p, p
+	local b = Instance.new("Beam")
+	b.Attachment0, b.Attachment1 = a0, a1
+	b.Width0, b.Width1 = 0.85, 0.05
+	b.Color = ColorSequence.new(color)
+	b.Transparency = NumberSequence.new(0.4)
+	b.LightEmission = 1
+	b.LightInfluence = 0
+	b.FaceCamera = true
+	b.Segments = 1
+	b.Parent = p
+	tw(b, 0.22, { Transparency = NumberSequence.new(1) })
+	Debris:AddItem(p, 0.3)
+end
+
 local COMBO = {
-	{ tilt = math.rad(-32), size = 1.0, dist = 44, life = 0.34, anim = "Slash", busy = 0.38 },
-	{ tilt = math.rad(34), size = 1.1, dist = 48, life = 0.34, anim = "Slash", busy = 0.38 },
-	{ tilt = math.rad(90), size = 1.55, dist = 60, life = 0.42, anim = "Lunge", busy = 0.62, finisher = true },
+	{ tilt = math.rad(-46), size = 1.0, dist = 46, life = 0.38, anim = "Slash", busy = 0.34, arcs = 1 },
+	{ tilt = math.rad(52), size = 1.05, dist = 50, life = 0.38, anim = "Slash", busy = 0.34, arcs = 1 },
+	{ tilt = math.rad(-78), size = 1.15, dist = 54, life = 0.4, anim = "Lunge", busy = 0.38, arcs = 2 },
+	{ tilt = math.rad(80), size = 1.25, dist = 58, life = 0.42, anim = "Slash", busy = 0.4, arcs = 3 },
+	{ tilt = math.rad(90), size = 1.65, dist = 68, life = 0.52, anim = "Lunge", busy = 0.66, finisher = true, arcs = 7 },
 }
 
 local SWORDS = {
@@ -1905,9 +1931,38 @@ local function buildTool(cfg)
 		trailA.Enabled = true
 		trailB.Enabled = true
 		burstE:Emit(12)
+
+		-- vung kiếm để lại bóng mờ dọc quỹ đạo, càng về sau combo càng nhiều lớp
+		task.spawn(function()
+			local t0 = os.clock()
+			while os.clock() - t0 < step.busy and core.Parent do
+				local cf = core.CFrame
+				ghostBlade(cf:PointToWorldSpace(Vector3.new(0, L / 2 + 0.2, 0)), cf:PointToWorldSpace(Vector3.new(0, -L / 2 - 0.2, 0)), blade)
+				task.wait(lite() and 0.08 or 0.04)
+			end
+		end)
+
 		if root then
 			crescent(root, { tilt = step.tilt, size = step.size * W ^ 0.4, dist = step.dist, life = step.life, c1 = blade })
 			burst(root.Position + root.CFrame.LookVector * 5, { count = 10, speed = 45, life = 0.35, size = 1.6, spread = 60, c1 = blade, grav = -20 })
+
+			-- vòng cung phụ xoè ra quanh đòn chính -> cảm giác múa kiếm xoay vòng nhiều lớp
+			if step.arcs and step.arcs > 0 then
+				local span = step.finisher and (math.pi * 2) or math.rad(26)
+				for k = 1, step.arcs do
+					task.delay(k * 0.045, function()
+						if root.Parent then
+							crescent(root, {
+								tilt = step.tilt + (k / step.arcs) * span,
+								size = step.size * W ^ 0.4 * 0.82,
+								dist = step.dist * 0.78,
+								life = step.life * 0.8,
+								c1 = blade,
+							})
+						end
+					end)
+				end
+			end
 			if step.finisher then
 				local fwd = root.CFrame.LookVector
 				local gpos = root.Position + fwd * 14 - Vector3.new(0, 2.8, 0)
