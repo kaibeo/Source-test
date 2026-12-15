@@ -1,4 +1,5 @@
---// VẠN KIẾM QUY TÔNG v5 (MƯỢT + TEXTURE VẼ TAY)
+--// VẠN KIẾM QUY TÔNG v6 (MODEL KIẾM 3D MỚI + VFX ĐẸP HƠN)
+--// v6: kiếm dựng khối thật (thân thép phản chiếu, viền neon, rãnh sáng, chắn cánh cong, ngọc, chuôi quấn, tua đuôi) + bụi năng lượng dọc lưỡi + va chạm nhiều lớp.
 --// v5: sprite tô cọ nhúng sẵn (nét chém, khói, vòng sóng, sao nổ). Cần writefile + getcustomasset; không có thì tự dùng hiệu ứng cũ.
 --// Gộp: Skill + M1 (4 kiếm cầm tay, combo 3 hit) + Skin + VFX mềm (beam / glow / particle, chuyển động sin)
 --// v4: easing liền vận tốc, damping theo dt, ánh sáng/FOV không bị giật, M1 có input buffer, tự giảm hiệu ứng phụ khi FPS thấp.
@@ -1338,6 +1339,86 @@ local function bladeFX(core, y0, y1, w, blade, halo)
 	return list
 end
 
+-- Hình học kiếm 3D dùng chung cho kiếm skill (Model) và kiếm cầm tay (Tool)
+-- add(size, cf, color, material, shape) -> Part ; cf tính từ gốc kiếm
+-- by = y chân lưỡi, bl = dài lưỡi, bw = bản rộng lưỡi, grip = { cyl, y0 (đỉnh chuôi), y1 (đuôi chuôi) }
+local function swordParts(add, by, bl, bw, blade, accent, grip)
+	local black = Color3.new(0, 0, 0)
+	local steel = Color3.fromRGB(214, 228, 240):Lerp(blade, 0.12)
+	local darkMetal = P.blue:Lerp(black, 0.8)
+	local gold = accent:Lerp(Color3.fromRGB(255, 220, 140), 0.35)
+	local Metal, Neon, Smooth = Enum.Material.Metal, Enum.Material.Neon, Enum.Material.SmoothPlastic
+	local Z90 = CFrame.Angles(0, 0, math.rad(90))
+	local function at(y, z) return CFrame.new(0, y, z or 0) end
+
+	-- thân lưỡi + mũi thon (bậc nhỏ, bên trên còn beam neon phủ nên nhìn như một mũi nhọn)
+	local bodyLen = bl * 0.78
+	local tipLen = bl - bodyLen
+	add(Vector3.new(0.1, bodyLen, bw), at(by + bodyLen / 2), steel, Metal).Reflectance = 0.25
+	local widths = { 0.8, 0.58, 0.36, 0.17 }
+	local th = tipLen / #widths
+	for i, f in ipairs(widths) do
+		add(Vector3.new(0.1 - (i - 1) * 0.012, th * 1.02, bw * f), at(by + bodyLen + (i - 0.5) * th), steel, Metal).Reflectance = 0.25
+	end
+
+	-- viền lưỡi phát sáng + rãnh sáng giữa + hoa văn kim cương
+	for _, s in ipairs({ -1, 1 }) do
+		add(Vector3.new(0.13, bodyLen, bw * 0.07), at(by + bodyLen / 2, s * bw * 0.47), blade, Neon)
+		for i = 1, 3 do
+			add(Vector3.new(0.13, bw * 0.12, bw * 0.12), at(by + bodyLen * (0.25 + 0.2 * i), s * bw * 0.28) * CFrame.Angles(math.rad(45), 0, 0), accent, Neon)
+		end
+	end
+	add(Vector3.new(0.14, bodyLen * 0.8, bw * 0.14), at(by + bodyLen * 0.45), P.white, Neon)
+	add(Vector3.one * 0.14, at(by + bl), P.white, Neon, Enum.PartType.Ball) -- đốm sáng đầu mũi
+
+	-- tấm chắn: khối giữa + 2 cánh cong vểnh lên + bi cuối cánh + ngọc
+	local gy = by - 0.15
+	add(Vector3.new(0.3, 0.3, bw * 0.75), at(gy), darkMetal, Metal)
+	local tilt = math.rad(16)
+	for _, s in ipairs({ -1, 1 }) do
+		local half = bw * 0.475
+		add(Vector3.new(0.22, 0.17, bw * 0.95), at(gy + 0.04, s * bw * 0.85) * CFrame.Angles(-s * tilt, 0, 0), gold, Metal)
+		add(Vector3.one * 0.2, at(gy + 0.04 + half * math.sin(tilt), s * (bw * 0.85 + half * math.cos(tilt))), accent, Neon, Enum.PartType.Ball)
+	end
+	add(Vector3.one * 0.3, at(gy), accent:Lerp(P.white, 0.3), Neon, Enum.PartType.Ball)
+	add(Vector3.new(0.18, 0.4, 0.4), at(gy - 0.22) * Z90, gold, Metal, Enum.PartType.Cylinder)
+
+	-- chuôi: lõi (chỉ Model cần) + các vòng quấn + đuôi kiếm + tua
+	local glen = grip.y0 - grip.y1
+	if grip.cyl then
+		add(Vector3.new(glen, 0.3, 0.3), at((grip.y0 + grip.y1) / 2) * Z90, darkMetal, Smooth, Enum.PartType.Cylinder)
+	end
+	local n = math.max(2, math.floor(glen / 0.3))
+	for i = 1, n do
+		add(Vector3.new(0.09, 0.38, 0.38), at(grip.y0 - (i - 0.5) * glen / n) * Z90, (i % 2 == 0) and gold or darkMetal, Metal, Enum.PartType.Cylinder)
+	end
+	local py = grip.y1
+	add(Vector3.new(0.14, 0.46, 0.46), at(py - 0.07) * Z90, gold, Metal, Enum.PartType.Cylinder)
+	add(Vector3.one * 0.52, at(py - 0.3), accent, Neon, Enum.PartType.Ball)
+	add(Vector3.new(0.55, 0.05, 0.05), at(py - 0.8) * Z90, darkMetal, Smooth, Enum.PartType.Cylinder)
+	add(Vector3.one * 0.2, at(py - 1.1), accent, Neon, Enum.PartType.Ball)
+end
+
+-- Bụi năng lượng bay dọc lưỡi
+local function bladeDust(core, blade, rate)
+	local d = Instance.new("ParticleEmitter")
+	d.Texture = TEX_SPARK
+	d.Shape = Enum.ParticleEmitterShape.Box
+	d.Color = ColorSequence.new(P.white, blade)
+	d.LightEmission = 1
+	d.LightInfluence = 0
+	d.Size = NumberSequence.new({ kp(0, 0.2), kp(0.5, 0.3), kp(1, 0) })
+	d.Transparency = NumberSequence.new({ kp(0, 1), kp(0.2, 0.2), kp(1, 1) })
+	d.Lifetime = NumberRange.new(0.5, 1.1)
+	d.Rate = rate
+	d.Speed = NumberRange.new(0.3, 1.5)
+	d.Acceleration = Vector3.new(0, 2.5, 0)
+	d.Rotation = NumberRange.new(0, 360)
+	d.RotSpeed = NumberRange.new(-90, 90)
+	d.Parent = core
+	return d
+end
+
 local function buildSword(blade, accent, big)
 	local m = Instance.new("Model")
 	m.Name = "Sword"
@@ -1346,11 +1427,9 @@ local function buildSword(blade, accent, big)
 		return newPart({ Size = size, CFrame = cf, Color = color, Material = mat, Shape = shape, Parent = m })
 	end
 
-	local core = add(Vector3.new(0.14, 6.0, 0.14), CFrame.new(), P.white, Enum.Material.Neon)
-	add(Vector3.new(2.6, 0.26, 0.26), CFrame.new(0, -2.9, 0) * CFrame.Angles(0, math.rad(90), 0), accent, Enum.Material.Neon, Enum.PartType.Cylinder)
-	add(Vector3.one * 0.55, CFrame.new(0, -2.9, 0), P.white, Enum.Material.Neon, Enum.PartType.Ball)
-	add(Vector3.new(1.5, 0.26, 0.26), CFrame.new(0, -3.75, 0) * CFrame.Angles(0, 0, math.rad(90)), P.blue:Lerp(Color3.new(0, 0, 0), 0.7), Enum.Material.Metal, Enum.PartType.Cylinder)
-	add(Vector3.one * 0.55, CFrame.new(0, -4.65, 0), accent, Enum.Material.Neon, Enum.PartType.Ball)
+	local core = add(Vector3.new(0.08, 6.0, 0.08), CFrame.new(), P.white, Enum.Material.Neon)
+	swordParts(add, -2.75, 6.05, 0.95, blade, accent, { cyl = true, y0 = -3.05, y1 = -4.4 })
+	bladeDust(core, blade, big and 40 or 6)
 	m.PrimaryPart = core
 
 	bladeFX(core, -2.9, 3.3, 1.0, blade, big)
@@ -1688,9 +1767,9 @@ local function buildTool(cfg)
 
 	local handle = Instance.new("Part")
 	handle.Name = "Handle"
-	handle.Size = Vector3.new(0.4, 1.7, 0.4)
-	handle.Color = Color3.fromRGB(18, 42, 90)
-	handle.Material = Enum.Material.Metal
+	handle.Size = Vector3.new(0.3, 1.7, 0.3)
+	handle.Color = Color3.fromRGB(14, 20, 38)
+	handle.Material = Enum.Material.SmoothPlastic
 	handle.CanCollide = false
 	handle.CanTouch = false
 	handle.CastShadow = false
@@ -1718,10 +1797,14 @@ local function buildTool(cfg)
 		return p
 	end
 
-	mk(Vector3.new(2.2 * W, 0.26, 0.26), 0.95, accent, 0, Enum.PartType.Cylinder, CFrame.Angles(0, math.rad(90), 0))
-	mk(Vector3.one * 0.5, 0.95, P.white, 0, Enum.PartType.Ball)
-	mk(Vector3.one * 0.55, -1.0, accent, 0, Enum.PartType.Ball)
-	local core = mk(Vector3.new(0.12, L, 0.16), 1.1 + L / 2, P.white)
+	local function addT(size, cf, color, mat, shape)
+		local p = mk(size, 0, color, 0, shape, cf)
+		p.Material = mat
+		return p
+	end
+	local core = mk(Vector3.new(0.08, L, 0.08), 1.1 + L / 2, P.white)
+	swordParts(addT, 1.1, L, 0.6 * W, blade, accent, { cyl = false, y0 = 0.8, y1 = -0.75 })
+	bladeDust(core, blade, lite() and 8 or 18)
 
 	local beams = bladeFX(core, -L / 2, L / 2 + 0.25, 0.8 * W, blade, true)
 
@@ -1824,6 +1907,7 @@ local function buildTool(cfg)
 		burstE:Emit(12)
 		if root then
 			crescent(root, { tilt = step.tilt, size = step.size * W ^ 0.4, dist = step.dist, life = step.life, c1 = blade })
+			burst(root.Position + root.CFrame.LookVector * 5, { count = 10, speed = 45, life = 0.35, size = 1.6, spread = 60, c1 = blade, grav = -20 })
 			if step.finisher then
 				local fwd = root.CFrame.LookVector
 				local gpos = root.Position + fwd * 14 - Vector3.new(0, 2.8, 0)
@@ -1831,6 +1915,10 @@ local function buildTool(cfg)
 				shockRing(gpos + Vector3.new(0, 0.2, 0), 46, blade, 0.5, 9)
 				column(gpos, 40, 3, blade, 0.35)
 				burst(gpos + Vector3.new(0, 1, 0), { count = 16, speed = 80, life = 0.5, size = 3, spread = 80, c1 = blade, grav = -45 })
+				task.delay(0.09, function()
+					shockRing(gpos + Vector3.new(0, 0.3, 0), 70, P.white, 0.6, 6)
+					glow(gpos + Vector3.new(0, 1, 0), 40, P.white, 0.35, { s0 = 0.1 })
+				end)
 				shakeCamera(1.1, 0.25)
 				speedLines(0.2, blade)
 			end
