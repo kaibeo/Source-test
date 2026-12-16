@@ -1,3 +1,5 @@
+--// VẠN KIẾM QUY TÔNG v8 (SKILL 45s)
+--// v8: 0-10s pháp trận (vòng nhỏ hiện dần, mỗi vòng = 1 kiếm) | 10-15s triệu hồi kiếm | 15-25s phóng kiếm | 25-35s nhiều vòng phép tạo kiếm bay vào đại kiếm, cuối giải phóng uy áp | 35-45s đại kiếm khởi động và bổ xuống.
 --// VẠN KIẾM QUY TÔNG v7 (MÚA KIẾM BAY LƯỢN)
 --// v7: combo 5 đòn dạng múa kiếm - vòng cung rộng, xen kẽ trái/phải/trên/dưới, chốt hạ bằng vòng kiếm xoay tròn (arcs).
 --// Thêm "bóng mờ lưỡi kiếm" (afterimage) chạy dọc theo quỹ đạo chém để tạo cảm giác nhiều vòng cung chồng lên nhau.
@@ -16,7 +18,7 @@ local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 local Camera = workspace.CurrentCamera
 
-local CFG = { COOLDOWN = 8, RADIUS = 240, SKY = 130, GIANT = 18, COUNT = 84 }
+local CFG = { COOLDOWN = 50, RADIUS = 240, SKY = 130, GIANT = 18, COUNT = 110 }
 local TIP, SINK = 3.4, 1.6
 local GRIP_ROT = CFrame.Angles(0, 0, 0)
 local isCoolingDown = false
@@ -2048,8 +2050,82 @@ local function getTemplates()
 end
 
 ----------------------------------------------------------------
--- SKILL CHÍNH
+-- VÒNG NHỎ (mỗi vòng = 1 thanh kiếm): nhẹ, chỉ viền + rune, không CanvasGroup
 ----------------------------------------------------------------
+local function buildMini(d, ca, cb)
+	local part = newPart({ Transparency = 1, Size = Vector3.new(0.5, 0.2, 0.5) })
+	for _, side in ipairs({ Enum.NormalId.Top, Enum.NormalId.Bottom }) do
+		local sg = Instance.new("SurfaceGui")
+		sg.Face = side
+		sg.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		sg.CanvasSize = Vector2.new(256, 256)
+		sg.LightInfluence = 0
+		sg.Brightness = 3
+		sg.Parent = part
+		local function ring(sc, thick, col, rot, round)
+			local f = Instance.new("Frame")
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.Position = UDim2.fromScale(0.5, 0.5)
+			f.Size = UDim2.fromScale(sc, sc)
+			f.Rotation = rot or 0
+			f.BackgroundTransparency = 1
+			f.BorderSizePixel = 0
+			if round then
+				local c = Instance.new("UICorner")
+				c.CornerRadius = UDim.new(1, 0)
+				c.Parent = f
+			end
+			local st = Instance.new("UIStroke")
+			st.Thickness = thick
+			st.Color = col
+			st.Parent = f
+			f.Parent = sg
+		end
+		ring(0.96, 10, ca, 0, true)
+		ring(0.72, 5, P.white, 0, true)
+		ring(0.48, 6, cb, 0, false)
+		ring(0.48, 6, cb, 45, false)
+		local core = Instance.new("Frame")
+		core.AnchorPoint = Vector2.new(0.5, 0.5)
+		core.Position = UDim2.fromScale(0.5, 0.5)
+		core.Size = UDim2.fromScale(0.12, 0.12)
+		core.BackgroundColor3 = P.white
+		core.BorderSizePixel = 0
+		local cr = Instance.new("UICorner")
+		cr.CornerRadius = UDim.new(1, 0)
+		cr.Parent = core
+		core.Parent = sg
+	end
+	return part
+end
+
+local function miniIn(mc)
+	tw(mc.part, 0.5, { Size = Vector3.new(mc.d, 0.2, mc.d) }, Enum.EasingStyle.Back)
+end
+
+local function miniOut(mc, minis)
+	minis[mc] = nil
+	tw(mc.part, 0.35, { Size = Vector3.new(0.5, 0.2, 0.5) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	Debris:AddItem(mc.part, 0.45)
+end
+
+----------------------------------------------------------------
+-- SKILL CHÍNH (45s)
+--  0-10   khởi tạo pháp trận (vòng lớn + dần dần hiện từng vòng nhỏ)
+--  10-15  mỗi vòng nhỏ triệu hồi 1 thanh kiếm
+--  15-25  phóng toàn bộ kiếm
+--  25-35  nhiều vòng phép tạo kiếm + năng lượng bay vào đại kiếm; cuối giải phóng uy áp
+--  35-45  khởi động đại kiếm, phóng xuống
+----------------------------------------------------------------
+local TL = {
+	miniStart = 1.5, miniEnd = 9.5,
+	emerge0 = 10, emerge1 = 14.2,
+	launch0 = 15, launch1 = 24.2,
+	giant0 = 25, pressure = 33.5,
+	charge0 = 35, lift = 41, drop = 41.8,
+	shrink = 43.2, fin = 43.8,
+}
+
 local function runSkill(target)
 	local T0 = os.clock()
 	local baseFov = Camera.FieldOfView
@@ -2062,24 +2138,24 @@ local function runSkill(target)
 	local tpls, giantTpl = getTemplates()
 
 	-- Ánh sáng / không khí
-	tw(cc, 0.6, { Saturation = 0.25, Contrast = 0.08, Brightness = -0.04, TintColor = P.mint:Lerp(P.white, 0.6) })
-	tw(bloom, 0.6, { Intensity = 1.4 })
-	tw(Camera, 0.8, { FieldOfView = baseFov + 5 })
+	tw(cc, 1.2, { Saturation = 0.25, Contrast = 0.08, Brightness = -0.04, TintColor = P.mint:Lerp(P.white, 0.6) })
+	tw(bloom, 1.2, { Intensity = 1.4 })
+	tw(Camera, 1.5, { FieldOfView = baseFov + 5 })
 
-	-- Vòng triệu hồi
+	-- Vòng triệu hồi lớn
 	local circles = {
 		{ c = buildCircle(720, P.cyan, P.teal), pos = sky, spd = 0.7, ang = 0 },
 		{ c = buildCircle(420, P.teal, P.white), pos = sky + Vector3.new(0, 12, 0), spd = -1.2, ang = 0 },
 		{ c = buildCircle(600, P.cyan, P.teal), pos = target + Vector3.new(0, 0.25, 0), spd = 0.5, ang = 0 },
 	}
-	local delays = { 0.4, 0.2, 0 }
+	local delays = { 0.6, 0.3, 0 }
 	for i, e in ipairs(circles) do
 		e.c.part.CFrame = CFrame.new(e.pos)
 		e.c.emitter.Enabled = false
 		e.c.light.Brightness = 0
-		task.delay(delays[i], function() circleIn(e.c, 0.6) end)
+		task.delay(delays[i], function() circleIn(e.c, 1.2) end)
 	end
-	column(target, CFG.SKY, 12, P.cyan, 0.9)
+	column(target, CFG.SKY, 12, P.cyan, 1.4)
 	local closeCage = energyCage(target, sky, 300)
 	letterbox(true)
 	showTitle()
@@ -2111,7 +2187,7 @@ local function runSkill(target)
 		hl.FillTransparency = 1
 		hl.OutlineTransparency = 1
 		hl.Parent = char
-		tw(hl, 0.4, { FillTransparency = 0.65, OutlineTransparency = 0 })
+		tw(hl, 0.6, { FillTransparency = 0.65, OutlineTransparency = 0 })
 		auraE = Instance.new("ParticleEmitter")
 		auraE.Texture = TEX_SPARK
 		auraE.Color = ColorSequence.new(P.white, P.cyan)
@@ -2124,31 +2200,20 @@ local function runSkill(target)
 		auraE.Rate = 70
 		auraE.Parent = root
 		for i = 0, 2 do
-			task.delay(i * 0.2, function()
-				shockRing(root.Position - Vector3.new(0, 2.8, 0), 24 + i * 10, P.cyan, 0.6, 8)
+			task.delay(i * 0.3, function()
+				shockRing(root.Position - Vector3.new(0, 2.8, 0), 24 + i * 10, P.cyan, 0.8, 8)
 			end)
 		end
 	end
-	shockRing(target + Vector3.new(0, 0.2, 0), 500, P.teal, 0.7, 10)
-	glow(target + Vector3.new(0, 6, 0), 70, P.white, 0.6, { streak = true })
+	shockRing(target + Vector3.new(0, 0.2, 0), 500, P.teal, 1.0, 10)
+	glow(target + Vector3.new(0, 6, 0), 70, P.white, 0.8, { streak = true })
 	burst(target + Vector3.new(0, 4, 0), { count = 60, speed = 120, life = 0.6, size = 6, spread = 75, grav = -40 })
 	shakeCamera(0.8, 0.22)
 
 	ctx.circles = circles
-	local conn = RunService.RenderStepped:Connect(function(dt)
-		for _, e in ipairs(circles) do
-			if e.c.part.Parent then
-				e.ang += e.spd * dt * (1 + 10 * math.max(0, 1 - (os.clock() - T0) / 1.2) ^ 2)
-				e.c.part.CFrame = CFrame.new(e.pos) * CFrame.Angles(0, e.ang, 0)
-				for _, s in ipairs(e.c.spinners) do
-					s[1].Rotation = (s[1].Rotation + s[2] * dt) % 360
-				end
-			end
-		end
-	end)
 
-	-- Đội hình kiếm: xoắn ốc hướng dương (golden angle) + sóng sin theo chiều cao
-	local N = CFG.COUNT
+	-- Đội hình kiếm: xoắn ốc hướng dương + sóng sin theo chiều cao
+	local N = lite() and 80 or CFG.COUNT
 	local formation = {}
 	for i = 1, N do
 		local a = i * 2.39996
@@ -2164,29 +2229,68 @@ local function runSkill(target)
 	local rank = {}
 	for r, idx in ipairs(order) do rank[idx] = r end
 
-	local function swordRun(i, f, emergeAt, launchAt, x, z, k)
-		waitUntil(T0 + emergeAt)
-		local function holdPos(t)
-			local off = CFrame.Angles(0, 0.35 * t, 0):VectorToWorldSpace(f.off)
-			return sky + off + Vector3.new(0, math.sin(t * 3 + f.a * 3) * 2.2, 0)
+	-- Vị trí vòng nhỏ: quay chậm quanh tâm vòng trời
+	local function anchorPos(f, t)
+		local off = CFrame.Angles(0, 0.1 * t, 0):VectorToWorldSpace(f.off)
+		return sky + off + Vector3.new(0, math.sin(t * 2 + f.a * 3) * 1.6, 0)
+	end
+	local minis = {}
+
+	local conn = RunService.RenderStepped:Connect(function(dt)
+		local t = os.clock() - T0
+		for _, e in ipairs(circles) do
+			if e.c.part.Parent then
+				e.ang += e.spd * dt * (1 + 10 * math.max(0, 1 - t / 1.2) ^ 2)
+				if e.look then
+					e.c.part.CFrame = pointCF(e.pos, e.look - e.pos, e.ang)
+				else
+					e.c.part.CFrame = CFrame.new(e.pos) * CFrame.Angles(0, e.ang, 0)
+				end
+				for _, s in ipairs(e.c.spinners) do
+					s[1].Rotation = (s[1].Rotation + s[2] * dt) % 360
+				end
+			end
 		end
+		for mc in pairs(minis) do
+			if mc.part.Parent then
+				mc.ang += mc.spd * dt
+				mc.part.CFrame = CFrame.new(anchorPos(mc.f, t)) * CFrame.Angles(0, mc.ang, 0)
+			else
+				minis[mc] = nil
+			end
+		end
+	end)
+
+	local function swordRun(i, f, appearAt, emergeAt, launchAt, x, z, k)
+		-- 1-10s: vòng nhỏ hiện dần
+		waitUntil(T0 + appearAt)
+		local col = (i % 2 == 0) and P.teal or P.cyan
+		local D = 26
+		local mc = { part = buildMini(D, col, P.white), d = D, f = f, ang = rnd(0, 6.28), spd = rnd(1, 2.2) * ((i % 2 == 0) and 1 or -1) }
+		mc.part.CFrame = CFrame.new(anchorPos(f, os.clock() - T0))
+		minis[mc] = true
+		miniIn(mc)
+		glow(anchorPos(f, os.clock() - T0), 22, col, 0.4)
+
+		-- 10-15s: triệu hồi kiếm từ vòng
+		waitUntil(T0 + emergeAt)
+		local hang = 4.4 * k + 1.5
+		local function holdPos(t) return anchorPos(f, t) - Vector3.new(0, hang, 0) end
 		local oD = pointCF(Vector3.zero, Vector3.new(0, -1, 0), f.a)
 		local m = tpls[i % 3 + 1]:Clone()
-		m:PivotTo(CFrame.new(sky) * oD)
+		m:ScaleTo(k)
+		m:PivotTo(CFrame.new(anchorPos(f, os.clock() - T0) + Vector3.new(0, 3.4 * k, 0)) * oD)
 		m.Parent = fxFolder
-		m:ScaleTo(0.05)
-		materialize(m, 0.3)
-		burst(holdPos(os.clock() - T0), { count = 6, speed = 30, life = 0.3, size = 4 })
+		materialize(m, 0.25)
+		glow(anchorPos(f, os.clock() - T0), 36, P.white, 0.45, { streak = true })
+		burst(anchorPos(f, os.clock() - T0), { count = 6, speed = 30, life = 0.35, size = 3.5, c0 = P.white, c1 = col })
+		animate(0.7, function(a)
+			local t = os.clock() - T0
+			local s = anchorPos(f, t) + Vector3.new(0, 3.4 * k, 0)
+			m:PivotTo(CFrame.new(s:Lerp(holdPos(t), a)) * oD)
+		end, outCubic)
 
-		-- xuất hiện: xoáy sin rồi vào vị trí treo (xoáy và scale tắt dần về 0 vận tốc)
-		animate(0.35, function(a)
-			local e = easeOutBack(a)
-			local swirl = Vector3.new(math.sin(a * math.pi * 2 + f.a), 0, math.cos(a * math.pi * 2 + f.a)) * 14 * (1 - smooth(a))
-			m:PivotTo(CFrame.new(sky:Lerp(holdPos(os.clock() - T0), e) + swirl) * oD)
-			m:ScaleTo(k * math.max(smooth(a), 0.05))
-		end)
-
-		-- treo lơ lửng: độ lắc vào dần (không bật lên đột ngột)
+		-- treo lơ lửng chờ lệnh phóng
 		local tHold = os.clock()
 		local wob = CFrame.new()
 		while os.clock() < T0 + launchAt - 0.1 do
@@ -2197,10 +2301,10 @@ local function runSkill(target)
 			RunService.RenderStepped:Wait()
 		end
 
-		-- raycast mặt đất rải đều theo thời điểm phóng (không dồn 84 tia vào 1 frame)
 		local hit = Vector3.new(x, groundAt(x, z, target.Y), z)
 
-		-- lấy đà: tiếp tục đi theo quỹ đạo đang quay rồi giảm tốc về 0 -> không khựng
+		-- 15-25s: phóng
+		miniOut(mc, minis)
 		local tNow = os.clock() - T0
 		local start = holdPos(tNow)
 		local v0 = (holdPos(tNow + 0.03) - start) / 0.03
@@ -2216,7 +2320,6 @@ local function runSkill(target)
 			m:PivotTo(CFrame.new(pos) * oStart:Lerp(oA, smooth(u)))
 		end)
 
-		-- lao xuống theo đường cong sin
 		local dist = (final - upPos).Magnitude
 		local dur = dist / rnd(520, 700)
 		local side = dir:Cross(Vector3.yAxis)
@@ -2240,7 +2343,6 @@ local function runSkill(target)
 		m:PivotTo(CFrame.new(final) * oA)
 		impactSmall(hit, i)
 
-		-- cắm đất rồi tan biến
 		task.wait(rnd(0.35, 0.7))
 		burst(hit + Vector3.new(0, 8, 0), { count = 8, speed = 40, life = 0.5, size = 3.5, grav = 15 })
 		animate(0.3, function(a) m:ScaleTo(k * (1 - a) + 0.05) end, smooth)
@@ -2252,18 +2354,42 @@ local function runSkill(target)
 		local ang = math.random() * math.pi * 2
 		local rad = (r <= 4) and rnd(0, 4) or math.sqrt(math.random()) * CFG.RADIUS
 		local x, z = target.X + math.cos(ang) * rad, target.Z + math.sin(ang) * rad
-		local emergeAt = 0.3 + (i / N) * 0.4
-		local launchAt = 1.1 + (r / N) * 1.3
+		local appearAt = TL.miniStart + (r / N) ^ 0.85 * (TL.miniEnd - TL.miniStart)
+		local emergeAt = TL.emerge0 + (r / N) * (TL.emerge1 - TL.emerge0)
+		local launchAt = TL.launch0 + (r / N) * (TL.launch1 - TL.launch0)
 		task.spawn(function()
-			local ok, err = pcall(swordRun, i, f, emergeAt, launchAt, x, z, rnd(3.5, 5))
+			local ok, err = pcall(swordRun, i, f, appearAt, emergeAt, launchAt, x, z, rnd(3.5, 5))
 			if not ok then warn("VanKiem sword:", err) end
 		end)
 	end
 
-	-- Mưa sét mảnh
+	-- 0-10s: sét lan trong pháp trận + sóng đất / cột sáng theo nhịp
 	task.spawn(function()
-		waitUntil(T0 + 1.0)
-		while os.clock() < T0 + 2.7 do
+		waitUntil(T0 + 2)
+		while os.clock() < T0 + TL.emerge0 do
+			local a1, a2 = rnd(0, math.pi * 2), rnd(0, math.pi * 2)
+			local p1 = sky + Vector3.new(math.cos(a1) * rnd(40, 300), rnd(-6, 14), math.sin(a1) * rnd(40, 300))
+			local p2 = sky + Vector3.new(math.cos(a2) * rnd(40, 300), rnd(-6, 14), math.sin(a2) * rnd(40, 300))
+			lightning(p1, p2, (math.random() < 0.5) and P.cyan or P.white, rnd(1.5, 3), 7, true)
+			task.wait(rnd(0.15, 0.4) / P.bolts)
+		end
+	end)
+	task.spawn(function()
+		for s = 1, 8 do
+			waitUntil(T0 + s * 1.1)
+			shockRing(target + Vector3.new(0, 0.2, 0), 260 + s * 30, (s % 2 == 0) and P.cyan or P.teal, 1.0, 8)
+			local a = rnd(0, math.pi * 2)
+			local gx, gz = target.X + math.cos(a) * CFG.RADIUS, target.Z + math.sin(a) * CFG.RADIUS
+			local gp = Vector3.new(gx, groundAt(gx, gz, target.Y), gz)
+			column(gp, 90, 5, P.cyan, 1.0)
+			burst(gp + Vector3.new(0, 3, 0), { count = 14, speed = 60, life = 0.6, size = 4, spread = 60, grav = -30 })
+		end
+	end)
+
+	-- 15-25s: mưa sét khi kiếm lao xuống
+	task.spawn(function()
+		waitUntil(T0 + TL.launch0)
+		while os.clock() < T0 + TL.launch1 + 0.5 do
 			local a = rnd(0, math.pi * 2)
 			local top = sky + Vector3.new(math.cos(a) * rnd(80, 320), 0, math.sin(a) * rnd(80, 320))
 			local ba = rnd(0, math.pi * 2)
@@ -2272,24 +2398,120 @@ local function runSkill(target)
 			local bot = Vector3.new(gx, groundAt(gx, gz, target.Y), gz)
 			lightning(top, bot, (math.random() < 0.5) and P.cyan or P.white, rnd(2.5, 5), 9)
 			burst(bot + Vector3.new(0, 3, 0), { count = 8, speed = 60, life = 0.4, size = 3.5, spread = 80, grav = -40 })
-			task.wait(0.06 / P.bolts)
+			task.wait(0.14 / P.bolts)
 		end
 	end)
 
-	-- Đại kiếm
+	-- 25-45s: đại kiếm
 	task.spawn(function()
 		local ok, err = pcall(function()
-			waitUntil(T0 + 1.5)
+			waitUntil(T0 + TL.giant0)
 			local gk = CFG.GIANT
 			local hover = sky + Vector3.new(0, 50, 0)
 			local oD = pointCF(Vector3.zero, Vector3.new(0, -1, 0), 0)
+			local spinAng = 0
+			local function giantCF(pos) return CFrame.new(pos) * oD * CFrame.Angles(0, spinAng, 0) end
+
 			local m = giantTpl:Clone()
 			m:PivotTo(CFrame.new(hover) * oD)
 			m.Parent = fxFolder
-			m:ScaleTo(0.3)
-			materialize(m, 0.5)
+			m:ScaleTo(gk * 0.1)
+			materialize(m, 1.2)
+			glow(hover, 160, P.white, 1.0, { streak = true, s0 = 0.1 })
+			shockRing(hover, 500, P.cyan, 1.0, 8, true)
 
+			-- 25s: nhiều vòng ma thuật bao quanh đại kiếm
+			local NC = lite() and 6 or 10
+			local sumC = {}
+			for j = 1, NC do
+				local a = (j / NC) * math.pi * 2
+				local pos = hover + Vector3.new(math.cos(a) * 300, math.sin(j * 1.7) * 45, math.sin(a) * 300)
+				local c = buildCircle(170, (j % 2 == 0) and P.cyan or P.teal, P.white)
+				c.part.CFrame = pointCF(pos, hover - pos, 0)
+				c.emitter.Enabled = false
+				c.light.Brightness = 0
+				local e = { c = c, pos = pos, look = hover, spd = (j % 2 == 0) and 1.3 or -1.3, ang = 0 }
+				table.insert(circles, e)
+				table.insert(sumC, e)
+				task.delay(j * 0.12, function() circleIn(c, 0.8) end)
+			end
+
+			-- kiếm + năng lượng bay vào đại kiếm
+			local absorbed = 0
+			local function absorbSword(from, idx)
+				local sw = tpls[idx % 3 + 1]:Clone()
+				sw:ScaleTo(1.7)
+				sw.Parent = fxFolder
+				materialize(sw, 0.15)
+				local toC = hover - from
+				local sideV = toC:Cross(Vector3.yAxis)
+				if sideV.Magnitude < 0.1 then sideV = Vector3.xAxis end
+				sideV = sideV.Unit
+				local ctrl = from:Lerp(hover, 0.45) + sideV * rnd(-90, 90) + Vector3.new(0, rnd(20, 90), 0)
+				local roll = rnd(0, 6.28)
+				local dur = rnd(0.8, 1.1)
+				local prev = from
+				if idx % 2 == 0 then lightning(from, hover, P.white, 1.6, 6, true) end
+				burst(from, { count = 6, speed = 40, life = 0.35, size = 4, c0 = P.white, c1 = P.cyan })
+				animate(dur, function(a)
+					local u = a ^ 1.6
+					local p = from * (1 - u) ^ 2 + ctrl * (2 * u * (1 - u)) + hover * (u * u)
+					local v = p - prev
+					if v.Magnitude > 0.01 then
+						sw:PivotTo(CFrame.new(p) * pointCF(Vector3.zero, v.Unit, roll))
+					end
+					prev = p
+				end)
+				sw:Destroy()
+				absorbed += 1
+				burst(hover, { count = 8, speed = 60, life = 0.4, size = 4, c0 = P.white, c1 = P.cyan })
+				if absorbed % 3 == 0 then
+					glow(hover, 70 + absorbed * 1.2, P.cyan, 0.3, { s0 = 0.3 })
+					shakeCamera(0.3, 0.12)
+				end
+			end
+			for j, e in ipairs(sumC) do
+				task.spawn(function()
+					waitUntil(T0 + TL.giant0 + 1.2 + j * 0.08)
+					local n = 0
+					while os.clock() < T0 + TL.pressure - 1.0 do
+						n += 1
+						task.spawn(absorbSword, e.pos, j + n)
+						task.wait(rnd(0.5, 0.7))
+					end
+				end)
+			end
+
+			-- 33.5-35s: giải phóng uy áp đè xuống
+			task.spawn(function()
+				waitUntil(T0 + TL.pressure)
+				shakeCamera(3, 1.6)
+				screenFlash(0.35, 0.5)
+				speedLines(1.4, P.white)
+				pulse(ctx.blur, { Size = 14 }, { Size = 0 }, 0.2, 1.2)
+				tw(cc, 0.6, { Brightness = -0.1, Saturation = -0.1, Contrast = 0.25 }, Enum.EasingStyle.Sine)
+				glow(hover, 700, P.white, 1.3, { streak = true, s0 = 0.1 })
+				for h = 0, 8 do
+					task.delay(h * 0.08, function()
+						shockRing(hover:Lerp(target, h / 8), 620 + h * 40, (h % 2 == 0) and P.white or P.cyan, 0.9, 10, true)
+					end)
+				end
+				task.delay(0.7, function()
+					shockRing(target + Vector3.new(0, 0.3, 0), 900, P.cyan, 1.3, 14)
+					shockRing(target + Vector3.new(0, 0.3, 0), 600, P.white, 1.0, 9)
+					cracks(target, 26, 420)
+					for q = 1, 10 do
+						local a = (q / 10) * math.pi * 2
+						local gx, gz = target.X + math.cos(a) * 170, target.Z + math.sin(a) * 170
+						burst(Vector3.new(gx, groundAt(gx, gz, target.Y) + 4, gz), { count = 10, smoke = true, size = 30, life = 1.6, speed = 70, spread = 85, c0 = P.mint, c1 = P.blue, grav = 2 })
+					end
+					shakeCamera(2, 0.8)
+				end)
+			end)
+
+			-- khởi động: 35s tụ khí, quay tăng tốc, sét về đại kiếm
 			local chargeP = anchor(hover)
+			chargeP.Size = Vector3.new(120, 120, 120)
 			local ce = Instance.new("ParticleEmitter")
 			ce.Texture = TEX_SPARK
 			ce.Color = ColorSequence.new(P.white, P.cyan)
@@ -2297,61 +2519,82 @@ local function runSkill(target)
 			ce.LightInfluence = 0
 			ce.Size = NumberSequence.new({ kp(0, 6), kp(1, 0) })
 			ce.Lifetime = NumberRange.new(0.5, 0.7)
-			ce.Rate = 300
+			ce.Rate = 0
 			ce.Speed = NumberRange.new(100, 140)
 			ce.Shape = Enum.ParticleEmitterShape.Sphere
 			ce.ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward
 			ce.Parent = chargeP
-			glow(hover, 220, P.white, 0.95, { s0 = 0.1, s1 = 1.2 })
-			task.spawn(function()
-				for _ = 1, 6 do
-					shockRing(hover, 500, P.white, 0.55, 6, true, true)
-					task.wait(0.14)
-				end
-			end)
 
-			tw(Camera, 0.85, { FieldOfView = baseFov - 6 }, Enum.EasingStyle.Sine)
 			task.spawn(function()
-				local t1 = os.clock() + 0.85
-				while os.clock() < t1 do
+				waitUntil(T0 + TL.charge0)
+				for _, e in ipairs(sumC) do circleOut(e.c, 0.8) end
+				tw(Camera, TL.lift - TL.charge0, { FieldOfView = baseFov - 6 }, Enum.EasingStyle.Sine)
+				tw(ce, TL.lift - TL.charge0, { Rate = 320 }, Enum.EasingStyle.Quad)
+				glow(hover, 260, P.white, 1.2, { s0 = 0.1, s1 = 1.2 })
+				local tEnd = T0 + TL.lift
+				local lastRing = 0
+				while os.clock() < tEnd do
+					local p = (os.clock() - (T0 + TL.charge0)) / (TL.lift - TL.charge0)
 					local a = rnd(0, math.pi * 2)
 					local top = sky + Vector3.new(math.cos(a) * 340, 0, math.sin(a) * 340)
 					lightning(top, hover, (math.random() < 0.5) and P.white or P.cyan, rnd(2, 4), 8)
-					task.wait(0.07 / P.bolts)
+					if os.clock() - lastRing > 0.5 - 0.3 * p then
+						lastRing = os.clock()
+						shockRing(hover, 500, P.white, 0.55, 6, true, true)
+						shakeCamera(0.3 + p * 0.9, 0.25)
+					end
+					task.wait((0.2 - 0.12 * p) / P.bolts)
 				end
 			end)
-			animate(0.85, function(a)
-				local e = a * a * (3 - 2 * a)
-				m:ScaleTo(math.max(gk * e, 0.3))
-				m:PivotTo(CFrame.new(hover + Vector3.new(0, math.sin(a * 14) * 0.4 * (1 - a), 0)) * oD * CFrame.Angles(0, smoother(a) * math.pi * 6, 0))
+
+			-- vòng đời đại kiếm: lớn dần (25-33.5) -> uy áp -> quay tăng tốc (35-41)
+			animate(TL.lift - TL.giant0, function(a, dt)
+				local t = os.clock() - T0
+				local sc, speed, amp = 1, 3.2, 1.5
+				if t < TL.pressure then
+					local g = smooth((t - TL.giant0) / (TL.pressure - TL.giant0))
+					sc = 0.1 + 0.9 * g
+					speed = 1.2 + 2 * g
+				elseif t >= TL.charge0 then
+					local c = smooth((t - TL.charge0) / (TL.lift - TL.charge0))
+					speed = 3.2 + 28 * c * c
+					amp = 1.5 + 2.5 * c
+				end
+				spinAng += speed * dt
+				m:ScaleTo(math.max(gk * sc, 0.3))
+				m:PivotTo(giantCF(hover + Vector3.new(math.sin(t * 5) * amp * 0.4, math.sin(t * 2) * amp, math.cos(t * 4) * amp * 0.4)))
 			end)
-			ce.Enabled = false
-			Debris:AddItem(chargeP, 1)
-			shakeCamera(1.2, 0.3)
-			-- nhấc kiếm lên một nhịp (vận tốc 0 ở đỉnh) rồi mới bổ xuống
-			local top = hover + Vector3.new(0, 7, 0)
-			animate(0.15, function(a)
-				m:PivotTo(CFrame.new(hover:Lerp(top, a)) * oD)
+
+			-- 41s: nhấc lên một nhịp
+			local top = hover + Vector3.new(0, 14, 0)
+			shakeCamera(1.4, 0.5)
+			animate(TL.drop - TL.lift, function(a, dt)
+				spinAng += 34 * dt
+				m:PivotTo(giantCF(hover:Lerp(top, a)))
 			end, outCubic)
 
+			-- 41.8s: phóng xuống
+			ce.Enabled = false
+			Debris:AddItem(chargeP, 1)
 			local final = target + Vector3.new(0, TIP * gk - gk * 0.5, 0)
-			animate(0.2, function(a)
-				m:PivotTo(CFrame.new(top:Lerp(final, a * a * a)) * oD)
+			animate(0.3, function(a, dt)
+				spinAng += 20 * (1 - a) * dt
+				m:PivotTo(giantCF(top:Lerp(final, a * a * a)))
 			end)
 			megaImpact(target, ctx)
 
-			task.wait(1.1)
+			waitUntil(T0 + TL.shrink)
 			burst(target + Vector3.new(0, 60, 0), { count = 80, speed = 150, life = 0.8, size = 8, c0 = P.white, c1 = P.teal, grav = -30 })
-			animate(0.4, function(a) m:ScaleTo(gk * (1 - a) + 0.1) end)
+			animate(TL.fin - TL.shrink - 0.1, function(a) m:ScaleTo(gk * (1 - a) + 0.1) end)
 			m:Destroy()
 		end)
 		if not ok then warn("VanKiem giant:", err) end
 	end)
 
 	-- Kết thúc
-	waitUntil(T0 + 3.7)
+	waitUntil(T0 + TL.fin)
 	mist.Enabled = false
-	for _, e in ipairs(circles) do circleOut(e.c, 0.6) end
+	for _, e in ipairs(circles) do pcall(circleOut, e.c, 0.6) end
 	task.wait(0.8)
 	conn:Disconnect()
 	tw(Camera, 0.6, { FieldOfView = baseFov }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
