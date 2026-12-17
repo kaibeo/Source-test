@@ -1,3 +1,4 @@
+--// v9: dọn aura kiếm (bỏ halo/bụi/emitter thừa -> quầng mềm + dải năng lượng xoắn), thêm AURA NGƯỜI CHƠI (viền thở nhịp, khí linh, kiếm quang xoay quanh người), bỏ toàn bộ hiệu ứng dưới mặt đất.
 --// VẠN KIẾM QUY TÔNG v8 (SKILL 45s)
 --// v8: 0-10s pháp trận (vòng nhỏ hiện dần, mỗi vòng = 1 kiếm) | 10-15s triệu hồi kiếm | 15-25s phóng kiếm | 25-35s nhiều vòng phép tạo kiếm bay vào đại kiếm, cuối giải phóng uy áp | 35-45s đại kiếm khởi động và bổ xuống.
 --// VẠN KIẾM QUY TÔNG v7 (MÚA KIẾM BAY LƯỢN)
@@ -1301,45 +1302,67 @@ end
 -- KIẾM: lưỡi = beam thon nhọn (không còn khối ellipsoid), chắn/chuôi tròn
 ----------------------------------------------------------------
 -- core: Part chứa attachment; y0..y1 là đoạn lưỡi (toạ độ cục bộ của core)
-local function bladeFX(core, y0, y1, w, blade, halo)
-	local function att(y)
+-- Aura lưỡi gọn: quầng sáng mềm + viền màu + lõi trắng.
+-- level 1: thêm 1 dải năng lượng xoắn; level 2: thêm dải thứ hai
+local function bladeFX(core, y0, y1, w, blade, level)
+	level = (level == true) and 2 or (level or 0)
+	local len = y1 - y0
+	local function att(y, yaw)
 		local a = Instance.new("Attachment")
 		a.Position = Vector3.new(0, y, 0)
+		if yaw then a.Orientation = Vector3.new(0, yaw, 0) end
 		a.Parent = core
 		return a
 	end
-	local A, B, C = att(y0), att(y0 + (y1 - y0) * 0.72), att(y1)
+	local A, B, C = att(y0), att(y0 + len * 0.72), att(y1)
 	local list = {}
-	local function beam(a0, a1, w0, w1, color, trans, tex)
+	local function beam(a0, a1, w0, w1, color, trans, curve, tex)
 		local b = Instance.new("Beam")
 		b.Attachment0 = a0
 		b.Attachment1 = a1
 		b.Width0 = w0
 		b.Width1 = w1
-		b.Color = ColorSequence.new(color)
+		b.Color = (typeof(color) == "ColorSequence") and color or ColorSequence.new(color)
 		b.Transparency = NumberSequence.new(trans)
 		b.LightEmission = 1
 		b.LightInfluence = 0
 		b.FaceCamera = true
-		b.Segments = 1
+		if curve then
+			b.Segments = 14
+			b.CurveSize0 = curve
+			b.CurveSize1 = -curve
+		else
+			b.Segments = 1
+		end
 		if tex and TX.streak then
 			b.Texture = TX.streak
 			b.TextureMode = Enum.TextureMode.Wrap
 			b.TextureLength = 3
-			b.TextureSpeed = 3
+			b.TextureSpeed = 2.5
 		end
 		b.Parent = core
 		table.insert(list, b)
 	end
-	if halo then
-		local ht = TX.streak and 0.5 or 0.86
-		beam(A, B, w * 2.3, w * 2.3, blade, ht, true)
-		beam(B, C, w * 2.3, 0, blade, ht, true)
-	end
+
+	-- quầng sáng mềm
+	beam(A, B, w * 1.9, w * 1.9, blade, { kp(0, 1), kp(0.3, 0.84), kp(1, 0.82) })
+	beam(B, C, w * 1.9, 0, blade, 0.82)
+	-- viền màu + lõi trắng
 	beam(A, B, w, w, blade, 0.35)
 	beam(B, C, w, 0, blade, 0.35)
-	beam(A, B, w * 0.36, w * 0.36, P.white, 0)
-	beam(B, C, w * 0.36, 0, P.white, 0)
+	beam(A, B, w * 0.3, w * 0.3, P.white, 0)
+	beam(B, C, w * 0.3, 0, P.white, 0)
+
+	-- dải năng lượng xoắn quanh lưỡi
+	local swirlColor = ColorSequence.new({ ColorSequenceKeypoint.new(0, P.white), ColorSequenceKeypoint.new(1, blade) })
+	local fade = { kp(0, 1), kp(0.18, 0.25), kp(0.8, 0.45), kp(1, 1) }
+	local R = w * 2.6
+	if level >= 1 then
+		beam(att(y0, 0), att(y1, 0), w * 0.3, 0, swirlColor, fade, R, true)
+	end
+	if level >= 2 then
+		beam(att(y0, 90), att(y1, 90), w * 0.3, 0, swirlColor, fade, -R, true)
+	end
 	return list
 end
 
@@ -1403,22 +1426,20 @@ local function swordParts(add, by, bl, bw, blade, accent, grip)
 	add(Vector3.one * 0.2, at(py - 1.1), accent, Neon, Enum.PartType.Ball)
 end
 
--- Bụi năng lượng bay dọc lưỡi
-local function bladeDust(core, blade, rate)
+-- Tàn quang nhẹ bay dọc lưỡi (chỉ đại kiếm / kiếm cầm tay)
+local function bladeSpark(core, blade, rate)
 	local d = Instance.new("ParticleEmitter")
-	d.Texture = TEX_SPARK
-	d.Shape = Enum.ParticleEmitterShape.Box
+	d.Texture = TX.glow or TEX_SPARK
 	d.Color = ColorSequence.new(P.white, blade)
 	d.LightEmission = 1
 	d.LightInfluence = 0
-	d.Size = NumberSequence.new({ kp(0, 0.2), kp(0.5, 0.3), kp(1, 0) })
-	d.Transparency = NumberSequence.new({ kp(0, 1), kp(0.2, 0.2), kp(1, 1) })
-	d.Lifetime = NumberRange.new(0.5, 1.1)
+	d.Size = NumberSequence.new({ kp(0, 0.5), kp(0.4, 0.35), kp(1, 0) })
+	d.Transparency = NumberSequence.new({ kp(0, 1), kp(0.2, 0.45), kp(1, 1) })
+	d.Lifetime = NumberRange.new(0.7, 1.3)
 	d.Rate = rate
-	d.Speed = NumberRange.new(0.3, 1.5)
-	d.Acceleration = Vector3.new(0, 2.5, 0)
-	d.Rotation = NumberRange.new(0, 360)
-	d.RotSpeed = NumberRange.new(-90, 90)
+	d.Speed = NumberRange.new(0.5, 2)
+	d.SpreadAngle = Vector2.new(20, 20)
+	d.Acceleration = Vector3.new(0, 3, 0)
 	d.Parent = core
 	return d
 end
@@ -1433,10 +1454,10 @@ local function buildSword(blade, accent, big)
 
 	local core = add(Vector3.new(0.08, 6.0, 0.08), CFrame.new(), P.white, Enum.Material.Neon)
 	swordParts(add, -2.75, 6.05, 0.95, blade, accent, { cyl = true, y0 = -3.05, y1 = -4.4 })
-	bladeDust(core, blade, big and 40 or 6)
+	if big then bladeSpark(core, blade, 28) end
 	m.PrimaryPart = core
 
-	bladeFX(core, -2.9, 3.3, 1.0, blade, big)
+	bladeFX(core, -2.9, 3.3, 1.0, blade, big and 2 or 1)
 
 	local a0 = Instance.new("Attachment")
 	a0.Position = Vector3.new(0, 3.2, 0)
@@ -1465,18 +1486,6 @@ local function buildSword(blade, accent, big)
 		trail.TextureMode = Enum.TextureMode.Stretch
 	end
 	trail.Parent = core
-
-	local e = Instance.new("ParticleEmitter")
-	e.Texture = TEX_SPARK
-	e.Color = ColorSequence.new(P.white, blade)
-	e.LightEmission = 1
-	e.LightInfluence = 0
-	e.Size = NumberSequence.new({ kp(0, 0.5), kp(1, 0) })
-	e.Lifetime = NumberRange.new(0.3, 0.6)
-	e.Rate = big and 80 or 14
-	e.Speed = NumberRange.new(1, 4)
-	e.SpreadAngle = Vector2.new(180, 180)
-	e.Parent = core
 
 	if big then
 		local l = Instance.new("PointLight")
@@ -1538,22 +1547,9 @@ end
 -- VA CHẠM
 ----------------------------------------------------------------
 local function impactSmall(pos, idx)
-	local c = (idx % 2 == 0) and P.teal or P.cyan
-	local p = pos + Vector3.new(0, 0.4, 0)
-	local weak = lite()
-	if not weak then glow(pos + Vector3.new(0, 3, 0), 26, P.white, 0.28, { streak = true, s0 = 0.25 }) end
-	shockRing(pos + Vector3.new(0, 0.15, 0), 40, c, 0.45, 9)
-	column(pos, 55, 3.4, c, 0.4)
-	burst(p, { count = 12, speed = 90, life = 0.5, size = 4, spread = 80, c0 = P.white, c1 = P.cyan, grav = -45 })
-	if not weak then
-		task.delay(0.07, function()
-			shockRing(pos + Vector3.new(0, 0.15, 0), 68, P.white, 0.5, 5)
-		end)
-	end
-	if idx % 5 == 0 and not weak then
-		burst(p, { count = 4, smoke = true, size = 14, life = 0.9, speed = 28, spread = 90, c0 = P.mint, c1 = P.blue, grav = 2 })
-	end
-	if (Camera.CFrame.Position - pos).Magnitude < 600 then shakeCamera(0.25, 0.12) end
+	burst(pos + Vector3.new(0, 1.2, 0), { count = 10, speed = 70, life = 0.45, size = 3, spread = 60, c0 = P.white, c1 = P.cyan, grav = -40 })
+	if not lite() then glow(pos + Vector3.new(0, 4, 0), 18, P.white, 0.25, { s0 = 0.25 }) end
+	if (Camera.CFrame.Position - pos).Magnitude < 600 then shakeCamera(0.22, 0.1) end
 end
 
 local function megaImpact(pos, ctx)
@@ -1570,18 +1566,6 @@ local function megaImpact(pos, ctx)
 	-- thay quả cầu / dome cứng bằng quầng sáng mềm
 	glow(up(40), 560, P.white, 0.6, { streak = true, s0 = 0.15 })
 	glow(up(25), 900, P.teal, 0.9, { s0 = 0.1 })
-	glow(up(6), 300, P.cyan, 1.1, { s0 = 0.4 })
-
-	-- gợn sóng nhiều vòng lệch nhịp
-	for i = 1, 5 do
-		task.delay((i - 1) * 0.07, function()
-			shockRing(up(0.2), 420 + i * 170, (i % 2 == 0) and P.cyan or P.white, 0.8 + i * 0.07, 7)
-		end)
-	end
-
-	column(pos, 700, 60, P.cyan, 1.0)
-	column(pos, 700, 24, P.white, 0.8)
-	cracks(pos, 22, 380)
 
 	local nb = math.floor(10 * P.bolts + 0.5)
 	for i = 1, nb do
@@ -1590,38 +1574,14 @@ local function megaImpact(pos, ctx)
 		lightning(up(500), pos + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r), (i % 2 == 0) and P.white or P.cyan, rnd(8, 14), 10)
 	end
 
-	local glyph = buildCircle(380, P.white, P.cyan)
-	glyph.part.CFrame = CFrame.new(up(0.3))
-	circleIn(glyph, 0.25)
-	table.insert(ctx.circles, { c = glyph, pos = up(0.3), spd = -0.8, ang = 0 })
-	task.delay(2.2, function() circleOut(glyph, 0.8) end)
-
-	local ep = newPart({ Transparency = 1, Size = Vector3.new(500, 2, 500), CFrame = CFrame.new(up(5)) })
-	local ee = Instance.new("ParticleEmitter")
-	ee.Texture = TEX_SPARK
-	ee.Color = ColorSequence.new(P.white, P.teal)
-	ee.LightEmission = 1
-	ee.LightInfluence = 0
-	ee.Size = NumberSequence.new({ kp(0, 3), kp(1, 0) })
-	ee.Lifetime = NumberRange.new(2.5, 4)
-	ee.Speed = NumberRange.new(5, 25)
-	ee.SpreadAngle = Vector2.new(30, 30)
-	ee.Acceleration = Vector3.new(0, 12, 0)
-	ee.Rate = 90
-	ee.Parent = ep
-	task.delay(2.5, function() ee.Enabled = false end)
-	Debris:AddItem(ep, 7)
-
 	local p = up(1)
 	burst(p, { count = 150, speed = 300, life = 0.9, size = 7, spread = 70, c0 = P.white, c1 = P.cyan, grav = -60 })
-	burst(p, { count = 40, smoke = true, size = 35, life = 1.8, speed = 130, spread = 85, c0 = P.mint, c1 = P.blue, grav = 3 })
 
 	for i = 1, 3 do
 		task.delay(0.22 * i, function()
 			shakeCamera(3 - i * 0.6, 0.35)
 			screenFlash(0.22, 0.25)
 			glow(up(20), 300 + i * 120, (i % 2 == 0) and P.teal or P.white, 0.45, { s0 = 0.3 })
-			shockRing(up(0.2), 500 + i * 250, P.cyan, 0.7, 8)
 			burst(up(2), { count = 60, speed = 200, life = 0.7, size = 5, spread = 75, grav = -60 })
 		end)
 	end
@@ -1832,9 +1792,9 @@ local function buildTool(cfg)
 	end
 	local core = mk(Vector3.new(0.08, L, 0.08), 1.1 + L / 2, P.white)
 	swordParts(addT, 1.1, L, 0.6 * W, blade, accent, { cyl = false, y0 = 0.8, y1 = -0.75 })
-	bladeDust(core, blade, lite() and 8 or 18)
+	bladeSpark(core, blade, lite() and 3 or 7)
 
-	local beams = bladeFX(core, -L / 2, L / 2 + 0.25, 0.8 * W, blade, true)
+	local beams = bladeFX(core, -L / 2, L / 2 + 0.25, 0.8 * W, blade, 2)
 
 	local function att(y)
 		local a = Instance.new("Attachment")
@@ -1889,7 +1849,7 @@ local function buildTool(cfg)
 		e.Parent = core
 		return e
 	end
-	emitter(8)
+	emitter(4)
 	local burstE = emitter(0)
 	burstE.Speed = NumberRange.new(8, 18)
 
@@ -1966,16 +1926,6 @@ local function buildTool(cfg)
 				end
 			end
 			if step.finisher then
-				local fwd = root.CFrame.LookVector
-				local gpos = root.Position + fwd * 14 - Vector3.new(0, 2.8, 0)
-				glow(gpos + Vector3.new(0, 3, 0), 24, blade, 0.4, { streak = true, s0 = 0.2 })
-				shockRing(gpos + Vector3.new(0, 0.2, 0), 46, blade, 0.5, 9)
-				column(gpos, 40, 3, blade, 0.35)
-				burst(gpos + Vector3.new(0, 1, 0), { count = 16, speed = 80, life = 0.5, size = 3, spread = 80, c1 = blade, grav = -45 })
-				task.delay(0.09, function()
-					shockRing(gpos + Vector3.new(0, 0.3, 0), 70, P.white, 0.6, 6)
-					glow(gpos + Vector3.new(0, 1, 0), 40, P.white, 0.35, { s0 = 0.1 })
-				end)
 				shakeCamera(1.1, 0.25)
 				speedLines(0.2, blade)
 			end
@@ -2110,6 +2060,156 @@ local function miniOut(mc, minis)
 end
 
 ----------------------------------------------------------------
+-- AURA NGƯỜI CHƠI: viền sáng thở nhịp + khí linh bốc lên + kiếm quang xoay quanh người
+----------------------------------------------------------------
+local function playerAura(char, root)
+	local t0 = os.clock()
+	local tClose
+	local power = 1
+	local ang = 0
+	local weak = lite()
+
+	local hl = Instance.new("Highlight")
+	hl.FillColor = P.cyan
+	hl.OutlineColor = P.white
+	hl.FillTransparency = 1
+	hl.OutlineTransparency = 1
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.Parent = char
+
+	local light = Instance.new("PointLight")
+	light.Color = P.cyan
+	light.Range = 16
+	light.Brightness = 0
+	light.Parent = root
+
+	-- khí linh bốc lên quanh thân
+	local mist = Instance.new("ParticleEmitter")
+	mist.Texture = TX.glow or TEX_SPARK
+	mist.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, P.white),
+		ColorSequenceKeypoint.new(0.4, P.teal),
+		ColorSequenceKeypoint.new(1, P.blue),
+	})
+	mist.LightEmission = 1
+	mist.LightInfluence = 0
+	mist.Size = NumberSequence.new({ kp(0, 2.4), kp(0.4, 3), kp(1, 0) })
+	mist.Transparency = NumberSequence.new({ kp(0, 1), kp(0.2, 0.6), kp(0.7, 0.82), kp(1, 1) })
+	mist.Lifetime = NumberRange.new(0.9, 1.5)
+	mist.Speed = NumberRange.new(1.5, 4)
+	mist.SpreadAngle = Vector2.new(12, 12)
+	mist.Acceleration = Vector3.new(0, 7, 0)
+	mist.Rotation = NumberRange.new(0, 360)
+	mist.RotSpeed = NumberRange.new(-40, 40)
+	mist.Rate = 0
+	mist.Parent = root
+
+	-- đốm sáng nhỏ bay lên
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Texture = TEX_SPARK
+	sparks.Color = ColorSequence.new(P.white, P.cyan)
+	sparks.LightEmission = 1
+	sparks.LightInfluence = 0
+	sparks.Size = NumberSequence.new({ kp(0, 0.55), kp(1, 0) })
+	sparks.Transparency = NumberSequence.new({ kp(0, 0.1), kp(0.7, 0.3), kp(1, 1) })
+	sparks.Lifetime = NumberRange.new(0.9, 1.6)
+	sparks.Speed = NumberRange.new(4, 9)
+	sparks.SpreadAngle = Vector2.new(35, 35)
+	sparks.Acceleration = Vector3.new(0, 4, 0)
+	sparks.Rate = 0
+	sparks.Parent = root
+
+	-- kiếm quang xoay quanh người, để lại dải sáng
+	local shards = {}
+	local NS = weak and 4 or 6
+	for i = 1, NS do
+		local p = newPart({ Size = Vector3.new(0.14, 2.2, 0.36), Color = (i % 2 == 0) and P.mint or P.white, Transparency = 1 })
+		local a0 = Instance.new("Attachment")
+		a0.Position = Vector3.new(0, 1.1, 0)
+		a0.Parent = p
+		local a1 = Instance.new("Attachment")
+		a1.Position = Vector3.new(0, -1.1, 0)
+		a1.Parent = p
+		local tr = Instance.new("Trail")
+		tr.Attachment0 = a0
+		tr.Attachment1 = a1
+		tr.Lifetime = 0.45
+		tr.MinLength = 0.05
+		tr.FaceCamera = true
+		tr.LightEmission = 1
+		tr.LightInfluence = 0
+		tr.Enabled = false
+		tr.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, P.white),
+			ColorSequenceKeypoint.new(0.4, P.cyan),
+			ColorSequenceKeypoint.new(1, P.blue),
+		})
+		tr.Transparency = NumberSequence.new({ kp(0, 0.25), kp(1, 1) })
+		tr.WidthScale = NumberSequence.new({ kp(0, 1), kp(1, 0.2) })
+		if TX.streak then
+			tr.Texture = TX.streak
+			tr.TextureMode = Enum.TextureMode.Stretch
+		end
+		tr.Parent = p
+		shards[i] = { p = p, tr = tr, ph = (i / NS) * math.pi * 2 }
+	end
+
+	local api = {}
+	local conn
+	local function destroyAll()
+		if conn then conn:Disconnect() end
+		hl:Destroy()
+		light:Destroy()
+		mist.Enabled = false
+		sparks.Enabled = false
+		Debris:AddItem(mist, 2)
+		Debris:AddItem(sparks, 2)
+		for _, s in ipairs(shards) do s.p:Destroy() end
+	end
+
+	conn = RunService.RenderStepped:Connect(function(dt)
+		if not root.Parent then
+			destroyAll()
+			return
+		end
+		local now = os.clock()
+		local fade
+		if tClose then
+			fade = 1 - smooth((now - tClose) / 0.7)
+		else
+			fade = smooth((now - t0) / 0.8)
+		end
+		local breath = 0.5 + 0.5 * math.sin((now - t0) * 2.6)
+		local pw = math.min(power, 1.8)
+
+		hl.FillTransparency = 1 - fade * math.min(0.45, (0.14 + 0.1 * breath) * pw)
+		hl.OutlineTransparency = 1 - fade * (0.55 + 0.25 * breath)
+		light.Brightness = fade * (1.2 + 0.6 * breath) * pw
+		mist.Rate = fade * 34 * power * (weak and 0.6 or 1)
+		sparks.Rate = fade * 16 * power * (weak and 0.6 or 1)
+
+		ang += dt * 1.6 * power
+		local rp = root.Position
+		for _, s in ipairs(shards) do
+			local a = ang + s.ph
+			local R = 3.6 + 0.35 * math.sin(now * 2 + s.ph * 2)
+			local y = 0.4 + 1.6 * math.sin(now * 1.5 + s.ph * 3)
+			local pos = rp + Vector3.new(math.cos(a) * R, y, math.sin(a) * R)
+			s.p.CFrame = CFrame.new(pos) * CFrame.Angles(0, -a, 0) * CFrame.Angles(0, 0, math.rad(-10))
+			s.p.Transparency = 1 - fade
+			s.tr.Enabled = fade > 0.05
+		end
+	end)
+
+	function api.setPower(x) power = x end
+	function api.close()
+		if tClose then return end
+		tClose = os.clock()
+		task.delay(0.8, destroyAll)
+	end
+	return api
+end
+----------------------------------------------------------------
 -- SKILL CHÍNH (45s)
 --  0-10   khởi tạo pháp trận (vòng lớn + dần dần hiện từng vòng nhỏ)
 --  10-15  mỗi vòng nhỏ triệu hồi 1 thanh kiếm
@@ -2146,7 +2246,6 @@ local function runSkill(target)
 	local circles = {
 		{ c = buildCircle(720, P.cyan, P.teal), pos = sky, spd = 0.7, ang = 0 },
 		{ c = buildCircle(420, P.teal, P.white), pos = sky + Vector3.new(0, 12, 0), spd = -1.2, ang = 0 },
-		{ c = buildCircle(600, P.cyan, P.teal), pos = target + Vector3.new(0, 0.25, 0), spd = 0.5, ang = 0 },
 	}
 	local delays = { 0.6, 0.3, 0 }
 	for i, e in ipairs(circles) do
@@ -2155,59 +2254,14 @@ local function runSkill(target)
 		e.c.light.Brightness = 0
 		task.delay(delays[i], function() circleIn(e.c, 1.2) end)
 	end
-	column(target, CFG.SKY, 12, P.cyan, 1.4)
 	local closeCage = energyCage(target, sky, 300)
 	letterbox(true)
 	showTitle()
 
-	local mist = Instance.new("ParticleEmitter")
-	mist.Texture = TEX_SMOKE
-	if TX.smoke then
-		mist.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
-		mist.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
-	end
-	mist.Color = ColorSequence.new(P.teal, P.blue)
-	mist.LightEmission = 0.5
-	mist.LightInfluence = 0
-	mist.Size = NumberSequence.new({ kp(0, 40), kp(1, 70) })
-	mist.Transparency = NumberSequence.new({ kp(0, TX.smoke and 0.7 or 0.9), kp(0.3, TX.smoke and 0.55 or 0.75), kp(1, 1) })
-	mist.Lifetime = NumberRange.new(3, 4)
-	mist.Speed = NumberRange.new(5, 12)
-	mist.Rate = 25
-	mist.Shape = Enum.ParticleEmitterShape.Disc
-	mist.Parent = circles[3].c.part
-
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local hl, auraE
-	if char and root then
-		hl = Instance.new("Highlight")
-		hl.FillColor = P.cyan
-		hl.OutlineColor = P.white
-		hl.FillTransparency = 1
-		hl.OutlineTransparency = 1
-		hl.Parent = char
-		tw(hl, 0.6, { FillTransparency = 0.65, OutlineTransparency = 0 })
-		auraE = Instance.new("ParticleEmitter")
-		auraE.Texture = TEX_SPARK
-		auraE.Color = ColorSequence.new(P.white, P.cyan)
-		auraE.LightEmission = 1
-		auraE.LightInfluence = 0
-		auraE.Size = NumberSequence.new({ kp(0, 0.6), kp(1, 0) })
-		auraE.Lifetime = NumberRange.new(0.6, 1.1)
-		auraE.Speed = NumberRange.new(6, 14)
-		auraE.SpreadAngle = Vector2.new(25, 25)
-		auraE.Rate = 70
-		auraE.Parent = root
-		for i = 0, 2 do
-			task.delay(i * 0.3, function()
-				shockRing(root.Position - Vector3.new(0, 2.8, 0), 24 + i * 10, P.cyan, 0.8, 8)
-			end)
-		end
-	end
-	shockRing(target + Vector3.new(0, 0.2, 0), 500, P.teal, 1.0, 10)
-	glow(target + Vector3.new(0, 6, 0), 70, P.white, 0.8, { streak = true })
-	burst(target + Vector3.new(0, 4, 0), { count = 60, speed = 120, life = 0.6, size = 6, spread = 75, grav = -40 })
+	local aura = (char and root) and playerAura(char, root) or nil
+	glow(sky, 320, P.white, 1.0, { streak = true, s0 = 0.1 })
 	shakeCamera(0.8, 0.22)
 
 	ctx.circles = circles
@@ -2363,7 +2417,7 @@ local function runSkill(target)
 		end)
 	end
 
-	-- 0-10s: sét lan trong pháp trận + sóng đất / cột sáng theo nhịp
+	-- 0-10s: sét lan trong pháp trận
 	task.spawn(function()
 		waitUntil(T0 + 2)
 		while os.clock() < T0 + TL.emerge0 do
@@ -2374,18 +2428,6 @@ local function runSkill(target)
 			task.wait(rnd(0.15, 0.4) / P.bolts)
 		end
 	end)
-	task.spawn(function()
-		for s = 1, 8 do
-			waitUntil(T0 + s * 1.1)
-			shockRing(target + Vector3.new(0, 0.2, 0), 260 + s * 30, (s % 2 == 0) and P.cyan or P.teal, 1.0, 8)
-			local a = rnd(0, math.pi * 2)
-			local gx, gz = target.X + math.cos(a) * CFG.RADIUS, target.Z + math.sin(a) * CFG.RADIUS
-			local gp = Vector3.new(gx, groundAt(gx, gz, target.Y), gz)
-			column(gp, 90, 5, P.cyan, 1.0)
-			burst(gp + Vector3.new(0, 3, 0), { count = 14, speed = 60, life = 0.6, size = 4, spread = 60, grav = -30 })
-		end
-	end)
-
 	-- 15-25s: mưa sét khi kiếm lao xuống
 	task.spawn(function()
 		waitUntil(T0 + TL.launch0)
@@ -2397,7 +2439,6 @@ local function runSkill(target)
 			local gx, gz = target.X + math.cos(ba) * br, target.Z + math.sin(ba) * br
 			local bot = Vector3.new(gx, groundAt(gx, gz, target.Y), gz)
 			lightning(top, bot, (math.random() < 0.5) and P.cyan or P.white, rnd(2.5, 5), 9)
-			burst(bot + Vector3.new(0, 3, 0), { count = 8, speed = 60, life = 0.4, size = 3.5, spread = 80, grav = -40 })
 			task.wait(0.14 / P.bolts)
 		end
 	end)
@@ -2486,27 +2527,18 @@ local function runSkill(target)
 			task.spawn(function()
 				waitUntil(T0 + TL.pressure)
 				shakeCamera(3, 1.6)
+				if aura then aura.setPower(1.8) end
 				screenFlash(0.35, 0.5)
 				speedLines(1.4, P.white)
 				pulse(ctx.blur, { Size = 14 }, { Size = 0 }, 0.2, 1.2)
 				tw(cc, 0.6, { Brightness = -0.1, Saturation = -0.1, Contrast = 0.25 }, Enum.EasingStyle.Sine)
 				glow(hover, 700, P.white, 1.3, { streak = true, s0 = 0.1 })
-				for h = 0, 8 do
+				for h = 0, 5 do
 					task.delay(h * 0.08, function()
 						shockRing(hover:Lerp(target, h / 8), 620 + h * 40, (h % 2 == 0) and P.white or P.cyan, 0.9, 10, true)
 					end)
 				end
-				task.delay(0.7, function()
-					shockRing(target + Vector3.new(0, 0.3, 0), 900, P.cyan, 1.3, 14)
-					shockRing(target + Vector3.new(0, 0.3, 0), 600, P.white, 1.0, 9)
-					cracks(target, 26, 420)
-					for q = 1, 10 do
-						local a = (q / 10) * math.pi * 2
-						local gx, gz = target.X + math.cos(a) * 170, target.Z + math.sin(a) * 170
-						burst(Vector3.new(gx, groundAt(gx, gz, target.Y) + 4, gz), { count = 10, smoke = true, size = 30, life = 1.6, speed = 70, spread = 85, c0 = P.mint, c1 = P.blue, grav = 2 })
-					end
-					shakeCamera(2, 0.8)
-				end)
+				task.delay(0.7, function() shakeCamera(2, 0.8) end)
 			end)
 
 			-- khởi động: 35s tụ khí, quay tăng tốc, sét về đại kiếm
@@ -2593,7 +2625,6 @@ local function runSkill(target)
 
 	-- Kết thúc
 	waitUntil(T0 + TL.fin)
-	mist.Enabled = false
 	for _, e in ipairs(circles) do pcall(circleOut, e.c, 0.6) end
 	task.wait(0.8)
 	conn:Disconnect()
@@ -2601,14 +2632,7 @@ local function runSkill(target)
 	letterbox(false)
 	closeCage()
 	endExtraFX(fx2)
-	if hl then
-		tw(hl, 0.5, { FillTransparency = 1, OutlineTransparency = 1 })
-		Debris:AddItem(hl, 0.6)
-	end
-	if auraE then
-		auraE.Enabled = false
-		Debris:AddItem(auraE, 2)
-	end
+	if aura then aura.close() end
 	tw(cc, 0.6, { Saturation = 0, Contrast = 0, Brightness = 0, TintColor = Color3.new(1, 1, 1) })
 	tw(bloom, 0.6, { Intensity = 0 })
 	task.wait(0.7)
