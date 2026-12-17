@@ -1652,42 +1652,6 @@ local function materialize(m, t)
 	end
 end
 
-local function energyCage(target, sky, r)
-	local holder = anchor(target)
-	local beams = {}
-	local n = 20
-	for i = 1, n do
-		local a = (i / n) * math.pi * 2
-		local a2 = a + math.pi / n
-		local top = Instance.new("Attachment")
-		top.Parent = holder
-		top.WorldPosition = sky + Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
-		local bot = Instance.new("Attachment")
-		bot.Parent = holder
-		bot.WorldPosition = target + Vector3.new(math.cos(a2) * r, 0, math.sin(a2) * r)
-		local b = Instance.new("Beam")
-		b.Attachment0 = top
-		b.Attachment1 = bot
-		b.Color = ColorSequence.new(P.white, P.cyan)
-		b.Transparency = NumberSequence.new({ kp(0, 0.45), kp(0.5, 0.65), kp(1, 0.85) })
-		b.LightEmission = 1
-		b.LightInfluence = 0
-		b.FaceCamera = true
-		b.Segments = 1
-		b.Width0 = 0
-		b.Width1 = 0
-		b.Parent = holder
-		table.insert(beams, b)
-		task.delay(i * 0.02, function()
-			tw(b, 0.5, { Width0 = 4, Width1 = 4 }, Enum.EasingStyle.Sine)
-		end)
-	end
-	return function()
-		for _, b in ipairs(beams) do tw(b, 0.5, { Width0 = 0, Width1 = 0 }) end
-		Debris:AddItem(holder, 0.7)
-	end
-end
-
 ----------------------------------------------------------------
 -- VA CHẠM
 ----------------------------------------------------------------
@@ -2207,12 +2171,13 @@ end
 ----------------------------------------------------------------
 -- AURA NGƯỜI CHƠI: viền sáng thở nhịp + khí linh bốc lên + kiếm quang xoay quanh người
 ----------------------------------------------------------------
-local function playerAura(char, root)
+local function playerAura(char, root, tpls)
 	local t0 = os.clock()
 	local tClose
-	local power = 1
+	local power, pwS = 1, 1
 	local ang = 0
 	local weak = lite()
+	local nextRing, nextBurst = t0 + 1.6, t0 + 0.8
 
 	local hl = Instance.new("Highlight")
 	hl.FillColor = P.cyan
@@ -2224,7 +2189,7 @@ local function playerAura(char, root)
 
 	local light = Instance.new("PointLight")
 	light.Color = P.cyan
-	light.Range = 16
+	light.Range = 18
 	light.Brightness = 0
 	light.Parent = root
 
@@ -2264,40 +2229,49 @@ local function playerAura(char, root)
 	sparks.Rate = 0
 	sparks.Parent = root
 
-	-- kiếm quang xoay quanh người, để lại dải sáng
-	local shards = {}
-	local NS = weak and 4 or 6
+	-- 4 thanh kiếm thật xoay quanh người (hai tầng cao/thấp xen kẽ)
+	local NS = 4
+	local swords = {}
 	for i = 1, NS do
-		local p = newPart({ Size = Vector3.new(0.14, 2.2, 0.36), Color = (i % 2 == 0) and P.mint or P.white, Transparency = 1 })
-		local a0 = Instance.new("Attachment")
-		a0.Position = Vector3.new(0, 1.1, 0)
-		a0.Parent = p
-		local a1 = Instance.new("Attachment")
-		a1.Position = Vector3.new(0, -1.1, 0)
-		a1.Parent = p
-		local tr = Instance.new("Trail")
-		tr.Attachment0 = a0
-		tr.Attachment1 = a1
-		tr.Lifetime = 0.45
-		tr.MinLength = 0.05
-		tr.FaceCamera = true
-		tr.LightEmission = 1
-		tr.LightInfluence = 0
-		tr.Enabled = false
-		tr.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, P.white),
-			ColorSequenceKeypoint.new(0.4, P.cyan),
-			ColorSequenceKeypoint.new(1, P.blue),
-		})
-		tr.Transparency = NumberSequence.new({ kp(0, 0.25), kp(1, 1) })
-		tr.WidthScale = NumberSequence.new({ kp(0, 1), kp(1, 0.2) })
-		if TX.streak then
-			tr.Texture = TX.streak
-			tr.TextureMode = Enum.TextureMode.Stretch
-		end
-		tr.Parent = p
-		shards[i] = { p = p, tr = tr, ph = (i / NS) * math.pi * 2 }
+		local col = (i % 2 == 0) and P.teal or P.cyan
+		local m = tpls[(i - 1) % #tpls + 1]:Clone()
+		m:ScaleTo(0.1)
+		m.Parent = fxFolder
+		materialize(m, 0.7)
+		local core = m.PrimaryPart
+		local att = Instance.new("Attachment")
+		att.Parent = core
+		bladeSpark(core, col, weak and 4 or 9)
+		swords[i] = { m = m, att = att, ph = (i - 1) * math.pi / 2, sc = 0.1 }
 	end
+
+	-- dây năng lượng nối 4 kiếm thành vòng, uốn lượn theo nhịp
+	local links = {}
+	for i = 1, NS do
+		local b = Instance.new("Beam")
+		b.Attachment0 = swords[i].att
+		b.Attachment1 = swords[i % NS + 1].att
+		b.Color = ColorSequence.new(P.white, P.cyan)
+		b.Transparency = NumberSequence.new(1)
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.FaceCamera = true
+		b.Segments = 12
+		b.Width0 = 0.16
+		b.Width1 = 0.16
+		if TX.streak then
+			b.Texture = TX.streak
+			b.TextureMode = Enum.TextureMode.Wrap
+			b.TextureLength = 3
+			b.TextureSpeed = 2
+		end
+		b.Parent = swords[i].m.PrimaryPart
+		links[i] = b
+	end
+
+	-- hiệu ứng triệu hồi lúc xuất hiện
+	glow(root.Position, 26, P.white, 0.7, { streak = true })
+	burst(root.Position, { count = 22, speed = 26, life = 0.7, size = 1.6, c0 = P.white, c1 = P.cyan, grav = 6 })
 
 	local api = {}
 	local conn
@@ -2309,7 +2283,12 @@ local function playerAura(char, root)
 		sparks.Enabled = false
 		Debris:AddItem(mist, 2)
 		Debris:AddItem(sparks, 2)
-		for _, s in ipairs(shards) do s.p:Destroy() end
+		for _, s in ipairs(swords) do
+			if s.m.Parent and s.m.PrimaryPart then
+				burst(s.m.PrimaryPart.Position, { count = 8, speed = 22, life = 0.45, size = 1.4, c0 = P.white, c1 = P.cyan, grav = 0 })
+			end
+			s.m:Destroy()
+		end
 	end
 
 	conn = RunService.RenderStepped:Connect(function(dt)
@@ -2322,27 +2301,53 @@ local function playerAura(char, root)
 		if tClose then
 			fade = 1 - smooth((now - tClose) / 0.7)
 		else
-			fade = smooth((now - t0) / 0.8)
+			fade = smooth((now - t0) / 1.1)
 		end
 		local breath = 0.5 + 0.5 * math.sin((now - t0) * 2.6)
-		local pw = math.min(power, 1.8)
+		pwS += (math.min(power, 1.8) - pwS) * damp(3, dt)
 
-		hl.FillTransparency = 1 - fade * math.min(0.45, (0.14 + 0.1 * breath) * pw)
+		hl.FillTransparency = 1 - fade * math.min(0.45, (0.12 + 0.1 * breath) * pwS)
 		hl.OutlineTransparency = 1 - fade * (0.55 + 0.25 * breath)
-		light.Brightness = fade * (1.2 + 0.6 * breath) * pw
-		mist.Rate = fade * 34 * power * (weak and 0.6 or 1)
-		sparks.Rate = fade * 16 * power * (weak and 0.6 or 1)
+		light.Brightness = fade * (1.2 + 0.6 * breath) * pwS
+		mist.Rate = fade * 34 * pwS * (weak and 0.6 or 1)
+		sparks.Rate = fade * 16 * pwS * (weak and 0.6 or 1)
 
-		ang += dt * 1.6 * power
+		ang += dt * 1.7 * pwS
 		local rp = root.Position
-		for _, s in ipairs(shards) do
+		for i, s in ipairs(swords) do
 			local a = ang + s.ph
-			local R = 3.6 + 0.35 * math.sin(now * 2 + s.ph * 2)
-			local y = 0.4 + 1.6 * math.sin(now * 1.5 + s.ph * 3)
+			local R = (4.8 + 0.5 * math.sin(now * 1.7 + s.ph)) * (1 + 0.22 * (pwS - 1)) * (1 + 2.2 * (1 - fade) ^ 2)
+			local y = 0.9 + ((i % 2 == 0) and 1.0 or -0.4) + 0.5 * math.sin(now * 2.2 + s.ph * 1.3)
 			local pos = rp + Vector3.new(math.cos(a) * R, y, math.sin(a) * R)
-			s.p.CFrame = CFrame.new(pos) * CFrame.Angles(0, -a, 0) * CFrame.Angles(0, 0, math.rad(-10))
-			s.p.Transparency = 1 - fade
-			s.tr.Enabled = fade > 0.05
+			local tangent = Vector3.new(-math.sin(a), 0, math.cos(a))
+			local dir = (tangent + Vector3.new(0, 0.3 * math.sin(now * 2 + s.ph), 0)).Unit
+			s.m:PivotTo(pointCF(pos, dir, a))
+			local sc = math.max(0.55 * (0.15 + 0.85 * fade) * (1 + 0.25 * (pwS - 1)), 0.06)
+			if math.abs(sc - s.sc) > 0.004 then
+				s.sc = sc
+				s.m:ScaleTo(sc)
+			end
+		end
+		for i, b in ipairs(links) do
+			b.Transparency = NumberSequence.new(1 - fade * (0.5 + 0.25 * breath))
+			local w = 1.4 * math.sin(now * 3 + i * 1.6)
+			b.CurveSize0 = w
+			b.CurveSize1 = -w
+		end
+
+		-- nhịp hiệu ứng định kỳ: tia lửa bắn từ kiếm + sóng xung kích ngang eo
+		if not tClose and fade > 0.9 then
+			if now >= nextBurst then
+				nextBurst = now + 0.5 / pwS
+				local s = swords[math.random(NS)]
+				if s.m.PrimaryPart then
+					burst(s.m.PrimaryPart.Position, { count = 4, speed = 14, life = 0.4, size = 1.1, c0 = P.white, c1 = P.cyan, grav = 0 })
+				end
+			end
+			if not weak and now >= nextRing then
+				nextRing = now + 2.4 / pwS
+				shockRing(rp + Vector3.new(0, 0.4, 0), 15 * pwS, P.cyan, 0.9, 6, true)
+			end
 		end
 	end)
 
@@ -2387,24 +2392,13 @@ local function runSkill(target)
 	tw(bloom, 1.2, { Intensity = 1.4 })
 	tw(Camera, 1.5, { FieldOfView = baseFov + 5 })
 
-	-- Vòng triệu hồi lớn
-	local circles = {
-		{ c = buildCircle(600, P.cyan, P.teal), pos = sky, spd = 0.35, ang = 0 },
-	}
-	local delays = { 0.3 }
-	for i, e in ipairs(circles) do
-		e.c.part.CFrame = CFrame.new(e.pos)
-		e.c.emitter.Enabled = false
-		e.c.light.Brightness = 0
-		task.delay(delays[i], function() circleIn(e.c, 1.2) end)
-	end
-	local closeCage = energyCage(target, sky, 300)
+	local circles = {} -- vòng pháp trận lớn chỉ xuất hiện khi đại kiếm khởi tạo
 	letterbox(true)
 	showTitle()
 
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local aura = (char and root) and playerAura(char, root) or nil
+	local aura = (char and root) and playerAura(char, root, tpls) or nil
 	glow(sky, 320, P.white, 1.0, { streak = true, s0 = 0.1 })
 	shakeCamera(0.8, 0.22)
 
@@ -2437,6 +2431,7 @@ local function runSkill(target)
 	local conn = RunService.RenderStepped:Connect(function(dt)
 		local t = os.clock() - T0
 		for _, e in ipairs(circles) do
+			if e.follow then e.pos = e.follow() end
 			if e.c.part.Parent then
 				e.ang += e.spd * dt * (1 + 10 * math.max(0, 1 - t / 1.2) ^ 2)
 				if e.look then
@@ -2605,6 +2600,18 @@ local function runSkill(target)
 			glow(hover, 160, P.white, 1.0, { streak = true, s0 = 0.1 })
 			shockRing(hover, 500, P.cyan, 1.0, 8, true)
 
+			-- vòng pháp trận (nhỏ hơn) nằm trên chuôi, bám theo đại kiếm
+			local mainC = buildCircle(320, P.cyan, P.teal)
+			local mainE = { c = mainC, pos = hover + Vector3.new(0, 40, 0), spd = 0.6, ang = 0 }
+			mainE.follow = function()
+				return m:GetPivot().Position + Vector3.new(0, math.max(m:GetScale() * 6.2, 40), 0)
+			end
+			mainC.part.CFrame = CFrame.new(mainE.pos)
+			mainC.emitter.Enabled = false
+			mainC.light.Brightness = 0
+			table.insert(circles, mainE)
+			circleIn(mainC, 1.0)
+
 			-- 25s: nhiều vòng ma thuật bao quanh đại kiếm
 			local NC = lite() and 6 or 10
 			local sumC = {}
@@ -2749,6 +2756,9 @@ local function runSkill(target)
 				m:PivotTo(giantCF(hover:Lerp(top, a)))
 			end, outCubic)
 
+			mainE.follow = nil
+			circleOut(mainC, 0.6)
+
 			-- 41.8s: phóng xuống
 			ce.Enabled = false
 			Debris:AddItem(chargeP, 1)
@@ -2774,7 +2784,6 @@ local function runSkill(target)
 	conn:Disconnect()
 	tw(Camera, 0.6, { FieldOfView = baseFov }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 	letterbox(false)
-	closeCage()
 	endExtraFX(fx2)
 	if aura then aura.close() end
 	tw(cc, 0.6, { Saturation = 0, Contrast = 0, Brightness = 0, TintColor = Color3.new(1, 1, 1) })
