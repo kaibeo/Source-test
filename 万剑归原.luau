@@ -417,6 +417,7 @@ end
 local env = (typeof(getgenv) == "function" and getgenv()) or _G
 if env.__VanKiemConn then pcall(function() env.__VanKiemConn:Disconnect() end) end
 
+local LIGHT0 = { exp = Lighting.ExposureCompensation, bright = Lighting.Brightness }
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -1152,6 +1153,7 @@ end
 -- VÒNG TRIỆU HỒI
 ----------------------------------------------------------------
 local function dashSeq(n, solid)
+	n = math.min(n, 5) -- NumberSequence tối đa 20 keypoint, mỗi nét đứt = 4 keypoint
 	local k = {}
 	for i = 0, n - 1 do
 		local a = i / n
@@ -2797,6 +2799,33 @@ local function getTargetPos()
 	return nil
 end
 
+local function failCleanup(err, fov0)
+	warn("VanKiemUI error:", err)
+	for _, n in ipairs({ "VanKiemCC", "VanKiemBloom", "VanKiemBlur", "VanKiemDOF", "VanKiemRays" }) do
+		local o = Lighting:FindFirstChild(n)
+		if o then o:Destroy() end
+	end
+	Lighting.ExposureCompensation = LIGHT0.exp
+	Lighting.Brightness = LIGHT0.bright
+	fxFolder:ClearAllChildren()
+	letterbox(false)
+	tw(Camera, 0.4, { FieldOfView = fov0 })
+	local toast = Instance.new("TextLabel")
+	toast.AnchorPoint = Vector2.new(0.5, 0)
+	toast.Position = UDim2.new(0.5, 0, 0, 20)
+	toast.Size = UDim2.fromOffset(640, 60)
+	toast.BackgroundColor3 = Color3.fromRGB(40, 0, 0)
+	toast.BackgroundTransparency = 0.2
+	toast.TextColor3 = Color3.fromRGB(255, 190, 190)
+	toast.Font = Enum.Font.GothamBold
+	toast.TextSize = 14
+	toast.TextWrapped = true
+	toast.Text = "Skill lỗi: " .. tostring(err)
+	toast.ZIndex = 10
+	toast.Parent = screenGui
+	Debris:AddItem(toast, 10)
+end
+
 skinBtn.Activated:Connect(function()
 	if isCoolingDown then return end
 	setPalette(skinIdx % #SKINS + 1)
@@ -2823,8 +2852,9 @@ btn.Activated:Connect(function()
 	tw(fill, CFG.COOLDOWN, { Size = UDim2.fromScale(1, 1) }, Enum.EasingStyle.Linear)
 
 	task.spawn(function()
+		local fov0 = Camera.FieldOfView
 		local ok, err = pcall(runSkill, pos)
-		if not ok then warn("VanKiemUI error:", err) end
+		if not ok then failCleanup(err, fov0) end
 	end)
 
 	local tEnd = os.clock() + CFG.COOLDOWN
