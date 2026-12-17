@@ -1163,9 +1163,17 @@ local function dashSeq(n, solid)
 	return NumberSequence.new(k)
 end
 
-local RUNES = { "萬", "劍", "歸", "宗", "天", "地", "玄", "氣" }
+-- 24 ký tự cho vòng phù văn ngoài + bát quái cho vòng trong
+local RUNES24 = {}
+for _, cp in utf8.codes("天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏") do
+	table.insert(RUNES24, utf8.char(cp))
+end
+local BAGUA = { "乾", "兌", "離", "震", "巽", "坎", "艮", "坤" }
 
+-- Vòng trận pháp tròn nhiều lớp: viền ngoài + thước đo + vòng phù văn + bát quái + sao 8 cánh + lục mang tinh + tâm kiếm
+-- Mọi vòng đều là hình tròn thật (UICorner), các lớp quay ngược chiều nhau
 local function buildCircle(d, ca, cb)
+	local big = d >= 300
 	local part = newPart({ Transparency = 1, Size = Vector3.new(d, 0.2, d) })
 	local spinners, roots = {}, {}
 
@@ -1173,7 +1181,7 @@ local function buildCircle(d, ca, cb)
 		local sg = Instance.new("SurfaceGui")
 		sg.Face = side
 		sg.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-		sg.CanvasSize = Vector2.new(720, 720)
+		sg.CanvasSize = Vector2.new(1024, 1024)
 		sg.LightInfluence = 0
 		sg.Brightness = 3
 		sg.Parent = part
@@ -1185,12 +1193,16 @@ local function buildCircle(d, ca, cb)
 		root.Parent = sg
 		table.insert(roots, root)
 
-		local function mk(sc, rot, round)
+		local function spin(obj, speed)
+			if speed ~= 0 then table.insert(spinners, { obj, speed }) end
+		end
+
+		-- khung vuông ở giữa, sc = đường kính theo tỉ lệ canvas
+		local function frame(parent, sc, round)
 			local f = Instance.new("Frame")
 			f.AnchorPoint = Vector2.new(0.5, 0.5)
 			f.Position = UDim2.fromScale(0.5, 0.5)
 			f.Size = UDim2.fromScale(sc, sc)
-			f.Rotation = rot or 0
 			f.BackgroundTransparency = 1
 			f.BorderSizePixel = 0
 			if round then
@@ -1198,15 +1210,21 @@ local function buildCircle(d, ca, cb)
 				c.CornerRadius = UDim.new(1, 0)
 				c.Parent = f
 			end
-			f.Parent = root
+			f.Parent = parent
 			return f
 		end
 
-		local function strokeIt(f, thick, speed, dashes)
+		-- lớp phủ toàn vòng, có thể quay
+		local function layer(speed)
+			local f = frame(root, 1, false)
+			spin(f, speed)
+			return f
+		end
+
+		local function stroke(f, thick, speed, dashes)
 			local st = Instance.new("UIStroke")
 			st.Thickness = thick
 			st.Color = P.white
-			st.LineJoinMode = Enum.LineJoinMode.Miter
 			st.Parent = f
 			local g = Instance.new("UIGradient")
 			g.Color = ColorSequence.new({
@@ -1216,15 +1234,140 @@ local function buildCircle(d, ca, cb)
 			})
 			if dashes then g.Transparency = dashSeq(dashes, 0.7) end
 			g.Parent = st
-			if speed ~= 0 then table.insert(spinners, { g, speed }) end
+			spin(g, speed)
 		end
 
-		strokeIt(mk(0.95, 0, true), 14, 40)
-		strokeIt(mk(0.85, 0, true), 5, -70, 5)
-		strokeIt(mk(0.62, 0, true), 6, 90)
-		strokeIt(mk(0.44, 0, false), 4, 0)
-		strokeIt(mk(0.44, 45, false), 4, 0)
-		strokeIt(mk(0.24, 0, true), 3, -120, 4)
+		local function ring(sc, thick, speed, dashes)
+			local f = frame(root, sc, true)
+			stroke(f, thick, speed, dashes)
+			return f
+		end
+
+		local function polar(r, a)
+			return 0.5 + math.sin(a) * r, 0.5 - math.cos(a) * r
+		end
+
+		local function line(parent, x0, y0, x1, y1, thick, color)
+			local dx, dy = x1 - x0, y1 - y0
+			local f = Instance.new("Frame")
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.Position = UDim2.fromScale((x0 + x1) / 2, (y0 + y1) / 2)
+			f.Size = UDim2.new(math.sqrt(dx * dx + dy * dy), 0, 0, thick)
+			f.Rotation = math.deg(math.atan2(dy, dx))
+			f.BackgroundColor3 = color
+			f.BorderSizePixel = 0
+			f.Parent = parent
+			return f
+		end
+
+		local function dot(parent, x, y, sc, color, round, rot)
+			local f = Instance.new("Frame")
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.Position = UDim2.fromScale(x, y)
+			f.Size = UDim2.fromScale(sc, sc)
+			f.Rotation = rot or 0
+			f.BackgroundColor3 = color
+			f.BorderSizePixel = 0
+			if round then
+				local c = Instance.new("UICorner")
+				c.CornerRadius = UDim.new(1, 0)
+				c.Parent = f
+			end
+			f.Parent = parent
+			return f
+		end
+
+		local function label(parent, text, r, a, sc)
+			local x, y = polar(r, a)
+			local l = Instance.new("TextLabel")
+			l.AnchorPoint = Vector2.new(0.5, 0.5)
+			l.Size = UDim2.fromScale(sc, sc)
+			l.Position = UDim2.fromScale(x, y)
+			l.Rotation = math.deg(a)
+			l.BackgroundTransparency = 1
+			l.Font = Enum.Font.GothamBlack
+			l.TextScaled = true
+			l.Text = text
+			l.TextColor3 = P.white
+			l.Parent = parent
+			local st = Instance.new("UIStroke")
+			st.Thickness = 1.5
+			st.Color = ca
+			st.Transparency = 0.2
+			st.Parent = l
+			return l
+		end
+
+		-- 1) viền ngoài dày + vòng đứt nét + 8 hình thoi trang trí
+		ring(0.98, 18, 40)
+		ring(0.945, 4, -60, 6)
+		local deco = layer(-3)
+		for i = 0, 7 do
+			local x, y = polar(0.49, math.rad(i * 45))
+			local dm = dot(deco, x, y, 0.045, P.white, false, i * 45 + 45)
+			dm.BackgroundTransparency = 1
+			stroke(dm, 4, 0)
+		end
+
+		-- 2) thước đo: vạch ngắn / dài
+		local ticks = layer(4)
+		local NT = big and 120 or 48
+		for i = 0, NT - 1 do
+			local a = i / NT * math.pi * 2
+			local long = (i % 5 == 0)
+			local x, y = polar(0.462, a)
+			local t = Instance.new("Frame")
+			t.AnchorPoint = Vector2.new(0.5, 0.5)
+			t.Position = UDim2.fromScale(x, y)
+			t.Size = UDim2.new(0, long and 5 or 3, long and 0.034 or 0.018, 0)
+			t.Rotation = math.deg(a)
+			t.BackgroundColor3 = long and P.white or ca
+			t.BorderSizePixel = 0
+			t.Parent = ticks
+		end
+
+		-- 3) vòng phù văn ngoài (24 ký tự)
+		ring(0.88, 5, 70)
+		ring(0.76, 4, -90, 4)
+		local runes = layer(-9)
+		for i, ch in ipairs(RUNES24) do
+			if big or i % 2 == 1 then
+				label(runes, ch, 0.41, math.rad((i - 1) * 15), 0.052)
+			end
+		end
+
+		-- 4) vòng bát quái
+		ring(0.62, 6, 90)
+		local bagua = layer(14)
+		for i, ch in ipairs(BAGUA) do
+			local a = math.rad((i - 1) * 45)
+			label(bagua, ch, 0.345, a, 0.075)
+			local x, y = polar(0.345, a + math.rad(22.5))
+			dot(bagua, x, y, 0.018, P.white, false, 45)
+		end
+
+		-- 5) sao 8 cánh {8/3} + chấm tại đỉnh
+		local oct = layer(-6)
+		for i = 0, 7 do
+			local x0, y0 = polar(0.295, math.rad(i * 45))
+			local x1, y1 = polar(0.295, math.rad(((i + 3) % 8) * 45))
+			line(oct, x0, y0, x1, y1, 4, P.white)
+			dot(oct, x0, y0, 0.022, ca, true)
+		end
+
+		-- 6) vòng trong + lục mang tinh (hai tam giác lồng nhau)
+		ring(0.46, 4, 120)
+		local hex = layer(10)
+		for k = 0, 1 do
+			for i = 0, 2 do
+				local x0, y0 = polar(0.2, math.rad(i * 120 + k * 60))
+				local x1, y1 = polar(0.2, math.rad((i + 1) * 120 + k * 60))
+				line(hex, x0, y0, x1, y1, 4, k == 0 and P.white or ca)
+			end
+		end
+		ring(0.4, 5, -110, 5)
+		ring(0.2, 4, 130)
+
 		if TX.ring then
 			local im = Instance.new("ImageLabel")
 			im.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1233,28 +1376,28 @@ local function buildCircle(d, ca, cb)
 			im.BackgroundTransparency = 1
 			im.Image = TX.ring
 			im.ImageColor3 = ca
-			im.ImageTransparency = 0.25
+			im.ImageTransparency = 0.3
 			im.Parent = root
 		end
 
-		local core = mk(0.1, 0, true)
-		core.BackgroundTransparency = 0.1
-		core.BackgroundColor3 = P.white
-
-		for i, ch in ipairs(RUNES) do
-			local a = math.rad((i - 1) * 45)
-			local l = Instance.new("TextLabel")
-			l.AnchorPoint = Vector2.new(0.5, 0.5)
-			l.Size = UDim2.fromScale(0.08, 0.08)
-			l.Position = UDim2.fromScale(0.5 + math.sin(a) * 0.375, 0.5 - math.cos(a) * 0.375)
-			l.Rotation = (i - 1) * 45
-			l.BackgroundTransparency = 1
-			l.Font = Enum.Font.GothamBlack
-			l.TextScaled = true
-			l.Text = ch
-			l.TextColor3 = P.white
-			l.Parent = root
-		end
+		-- 7) tâm: đĩa sáng + chữ KIẾM
+		local disc = frame(root, 0.15, true)
+		disc.BackgroundTransparency = 0.5
+		disc.BackgroundColor3 = ca
+		local hub = Instance.new("TextLabel")
+		hub.AnchorPoint = Vector2.new(0.5, 0.5)
+		hub.Position = UDim2.fromScale(0.5, 0.5)
+		hub.Size = UDim2.fromScale(0.12, 0.12)
+		hub.BackgroundTransparency = 1
+		hub.Font = Enum.Font.GothamBlack
+		hub.TextScaled = true
+		hub.Text = "劍"
+		hub.TextColor3 = P.white
+		hub.Parent = root
+		local hst = Instance.new("UIStroke")
+		hst.Thickness = 2
+		hst.Color = ca
+		hst.Parent = hub
 	end
 
 	face(Enum.NormalId.Top)
@@ -1271,11 +1414,11 @@ local function buildCircle(d, ca, cb)
 	e.Color = ColorSequence.new(ca, P.white)
 	e.LightEmission = 1
 	e.LightInfluence = 0
-	e.Size = NumberSequence.new({ kp(0, 4), kp(1, 0) })
+	e.Size = NumberSequence.new({ kp(0, 3), kp(1, 0) })
 	e.Lifetime = NumberRange.new(1, 1.8)
-	e.Speed = NumberRange.new(10, 30)
-	e.Acceleration = Vector3.new(0, 10, 0)
-	e.Rate = math.floor(d * 0.5)
+	e.Speed = NumberRange.new(6, 18)
+	e.Acceleration = Vector3.new(0, 8, 0)
+	e.Rate = math.floor(d * 0.3)
 	e.Shape = Enum.ParticleEmitterShape.Disc
 	e.Parent = part
 
@@ -2244,10 +2387,9 @@ local function runSkill(target)
 
 	-- Vòng triệu hồi lớn
 	local circles = {
-		{ c = buildCircle(720, P.cyan, P.teal), pos = sky, spd = 0.7, ang = 0 },
-		{ c = buildCircle(420, P.teal, P.white), pos = sky + Vector3.new(0, 12, 0), spd = -1.2, ang = 0 },
+		{ c = buildCircle(600, P.cyan, P.teal), pos = sky, spd = 0.35, ang = 0 },
 	}
-	local delays = { 0.6, 0.3, 0 }
+	local delays = { 0.3 }
 	for i, e in ipairs(circles) do
 		e.c.part.CFrame = CFrame.new(e.pos)
 		e.c.emitter.Enabled = false
