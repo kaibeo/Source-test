@@ -1,4 +1,4 @@
---// v16: FIX MOBILE CAST - raycast tâm màn hình, hiệu ứng báo cast tức thì, làm rõ Hắc Long trên Tool.
+--// v18: REPLACE OLD SWORD MODELS - xóa Tool/Model Vạn Kiếm cũ theo tên và Attribute trước khi cấp bộ kiếm Hắc Long mới.
 --// v13: LÀM LẠI VFX ĐIỆN ẢNH - texture độ phân giải cao (glow/flare/star/ring 512, khói 1024, phù văn 1024), gỡ toàn bộ hiệu ứng nhựa cũ (ForceField/Neon/UIStroke), camera cutscene đạo diễn theo timeline, DOF + vignette + dolly zoom, aura & trận đồ mới.
 --// v12: AURA người chơi nâng cấp - ngọn khí bốc quanh thân, vỏ năng lượng thở nhịp, trận đồ quay dưới chân, dải sáng xoáy, vòng sáng dâng từ chân lên đầu, cột sáng + bùng nổ khi tăng uy áp.
 --// v11: VFX phong cách RPG - sóng cầu nổ, vòng sóng đứng, quả cầu tụ năng lượng, phun trào cột sáng, khung hình va chạm manga, hào quang đại kiếm, bùng nổ khi cast.
@@ -15250,9 +15250,20 @@ rayParams.FilterType = Enum.RaycastFilterType.Exclude
 -- TIỆN ÍCH
 ----------------------------------------------------------------
 local function tw(obj, t, props, style, dir)
-	local tween = TweenService:Create(obj, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
-	tween:Play()
-	return tween
+	-- Beam.Transparency là NumberSequence và Roblox không hỗ trợ TweenService cho kiểu này.
+	-- Bỏ riêng thuộc tính đó khỏi tween để một hiệu ứng lỗi không làm dừng cả skill.
+	if obj and obj:IsA("Beam") and props and props.Transparency ~= nil then
+		props = table.clone(props)
+		props.Transparency = nil
+	end
+	local ok, tween = pcall(function()
+		return TweenService:Create(obj, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+	end)
+	if ok and tween then
+		tween:Play()
+		return tween
+	end
+	return nil
 end
 
 local function newPart(props)
@@ -16959,7 +16970,17 @@ local function ghostBlade(posA, posB, color)
 	b.FaceCamera = true
 	b.Segments = 1
 	b.Parent = p
-	tw(b, 0.22, { Transparency = NumberSequence.new(1) })
+	-- Fade Beam thủ công: NumberSequence không tween được bằng TweenService.
+	task.spawn(function()
+		local duration, elapsed = 0.22, 0
+		while elapsed < duration and b.Parent do
+			local alpha = math.clamp(elapsed / duration, 0, 1)
+			local fade = 0.4 + (1 - 0.4) * alpha
+			b.Transparency = NumberSequence.new(fade)
+			elapsed += task.wait(0.025)
+		end
+		if b.Parent then b.Transparency = NumberSequence.new(1) end
+	end)
 	Debris:AddItem(p, 0.3)
 end
 
@@ -17197,14 +17218,31 @@ give = function()
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	local held
-	for _, c in ipairs(bp:GetChildren()) do
-		if c:GetAttribute("VanKiem") then c:Destroy() end
+
+	-- Nhận diện cả Tool đời cũ không có Attribute VanKiem.
+	-- Chỉ xóa các kiếm thuộc bộ Vạn Kiếm này, không đụng tới Tool khác của người chơi.
+	local ownedSwordNames = {}
+	for _, cfg in ipairs(SWORDS) do ownedSwordNames[cfg.name] = true end
+	local function isOldVanKiem(item)
+		if not (item:IsA("Tool") or item:IsA("Model")) then return false end
+		if item:GetAttribute("VanKiem") == true then return true end
+		if ownedSwordNames[item.Name] then return true end
+		local lower = string.lower(item.Name)
+		return lower:find("vankiem", 1, true) ~= nil or lower:find("van kiem", 1, true) ~= nil
 	end
-	if char then
-		for _, c in ipairs(char:GetChildren()) do
-			if c:IsA("Tool") and c:GetAttribute("VanKiem") then
-				held = c.Name
-				c:Destroy()
+
+	local containers = {
+		bp,
+		char,
+		player:FindFirstChild("StarterGear"),
+	}
+	for _, container in ipairs(containers) do
+		if container then
+			for _, item in ipairs(container:GetChildren()) do
+				if isOldVanKiem(item) then
+					if char and item.Parent == char and item:IsA("Tool") then held = item.Name end
+					item:Destroy()
+				end
 			end
 		end
 	end
