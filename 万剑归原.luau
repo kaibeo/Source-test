@@ -1,3 +1,4 @@
+--// v19: HẮC KIM NGỌC HUYẾT + COMBO CHỚP NHOÁNG x4 + NGỰ KIẾM PHI HÀNH
 --// v18: REPLACE OLD SWORD MODELS - xóa Tool/Model Vạn Kiếm cũ theo tên và Attribute trước khi cấp bộ kiếm Hắc Long mới.
 --// v13: LÀM LẠI VFX ĐIỆN ẢNH - texture độ phân giải cao (glow/flare/star/ring 512, khói 1024, phù văn 1024), gỡ toàn bộ hiệu ứng nhựa cũ (ForceField/Neon/UIStroke), camera cutscene đạo diễn theo timeline, DOF + vignette + dolly zoom, aura & trận đồ mới.
 --// v12: AURA người chơi nâng cấp - ngọn khí bốc quanh thân, vỏ năng lượng thở nhịp, trận đồ quay dưới chân, dải sáng xoáy, vòng sáng dâng từ chân lên đầu, cột sáng + bùng nổ khi tăng uy áp.
@@ -29,13 +30,14 @@ local CFG = { COOLDOWN = 50, RADIUS = 210, SKY = 130, GIANT = 16, COUNT = 56 }
 local TIP, SINK = 3.4, 1.6
 local GRIP_ROT = CFrame.Angles(0, 0, 0)
 local isCoolingDown = false
+local skillActive = false -- đang chạy Vạn Kiếm Quy Tông (khác isCoolingDown: cái đó kéo dài 50s)
 
 ----------------------------------------------------------------
 -- SKIN (bảng màu). bolts = mật độ sét của skill
 ----------------------------------------------------------------
 local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
 local SKINS = {
-	{ name = "Thanh Lam", bolts = 1.0, blue = rgb(0, 130, 255), cyan = rgb(0, 215, 255), teal = rgb(50, 245, 215), mint = rgb(160, 255, 240), white = rgb(250, 255, 255) },
+	{ name = "Hắc Kim · Ngọc Huyết", bolts = 1.25, blue = rgb(12, 14, 19), cyan = rgb(202, 160, 65), teal = rgb(42, 220, 190), mint = rgb(130, 255, 224), white = rgb(255, 239, 196) },
 	{ name = "Hỏa Phượng", bolts = 0.7, blue = rgb(255, 70, 20), cyan = rgb(255, 140, 40), teal = rgb(255, 205, 70), mint = rgb(255, 232, 175), white = rgb(255, 250, 240) },
 	{ name = "Tử Điện", bolts = 1.6, blue = rgb(110, 60, 255), cyan = rgb(170, 100, 255), teal = rgb(230, 120, 255), mint = rgb(235, 200, 255), white = rgb(250, 245, 255) },
 	{ name = "Kim Quang", bolts = 0.9, blue = rgb(230, 150, 0), cyan = rgb(255, 200, 40), teal = rgb(255, 235, 110), mint = rgb(255, 245, 190), white = rgb(255, 252, 240) },
@@ -15579,6 +15581,25 @@ skinStroke.Parent = skinBtn
 local skinScale = Instance.new("UIScale")
 skinScale.Parent = skinBtn
 
+-- Kỹ năng phụ: Ngự Kiếm Phi Hành (nút cảm ứng + phím G).
+local flightBtn = Instance.new("TextButton")
+flightBtn.Name = "FlightSkillBtn"
+flightBtn.Size = UDim2.fromOffset(190, 42)
+flightBtn.Position = UDim2.new(1, -210, 1, -218)
+flightBtn.BackgroundColor3 = Color3.fromRGB(10, 13, 17)
+flightBtn.AutoButtonColor = false
+flightBtn.Font = Enum.Font.GothamBold
+flightBtn.TextSize = 13
+flightBtn.Text = "NGỰ KIẾM PHI HÀNH"
+flightBtn.TextColor3 = P.mint
+flightBtn.ZIndex = 5
+flightBtn.Parent = screenGui
+Instance.new("UICorner", flightBtn).CornerRadius = UDim.new(0, 10)
+local flightStroke = Instance.new("UIStroke")
+flightStroke.Color = P.cyan
+flightStroke.Thickness = 1.6
+flightStroke.Parent = flightBtn
+
 local function refreshUI()
 	local dark = Color3.new(0, 0, 0)
 	bgGrad.Color = ColorSequence.new(P.blue:Lerp(dark, 0.78), P.blue:Lerp(dark, 0.92))
@@ -15593,6 +15614,8 @@ local function refreshUI()
 	skinStroke.Color = P.cyan
 	skinBtn.TextColor3 = P.mint
 	skinBtn.Text = "SKIN · " .. P.name
+	flightBtn.TextColor3 = P.mint
+	flightStroke.Color = P.cyan
 end
 refreshUI()
 
@@ -16102,9 +16125,9 @@ end
 -- by = y chân lưỡi, bl = dài lưỡi, bw = bản rộng lưỡi, grip = { cyl, y0 (đỉnh chuôi), y1 (đuôi chuôi) }
 local function swordParts(add, by, bl, bw, blade, accent, grip)
 	local black = Color3.new(0, 0, 0)
-	local steel = Color3.fromRGB(214, 228, 240):Lerp(blade, 0.12)
-	local darkMetal = P.blue:Lerp(black, 0.8)
-	local gold = accent:Lerp(Color3.fromRGB(255, 220, 140), 0.35)
+	local steel = Color3.fromRGB(18, 20, 25):Lerp(blade, 0.10)
+	local darkMetal = Color3.fromRGB(7, 9, 13)
+	local gold = Color3.fromRGB(224, 174, 70)
 	local Metal, Neon, Smooth = Enum.Material.Metal, Enum.Material.Neon, Enum.Material.SmoothPlastic
 	local Z90 = CFrame.Angles(0, 0, math.rad(90))
 	local function at(y, z) return CFrame.new(0, y, z or 0) end
@@ -16126,13 +16149,13 @@ local function swordParts(add, by, bl, bw, blade, accent, grip)
 			add(Vector3.new(0.13, bw * 0.12, bw * 0.12), at(by + bodyLen * (0.25 + 0.2 * i), s * bw * 0.28) * CFrame.Angles(math.rad(45), 0, 0), accent, Neon)
 		end
 	end
-	add(Vector3.new(0.14, bodyLen * 0.8, bw * 0.14), at(by + bodyLen * 0.45), P.white, Neon)
+	add(Vector3.new(0.14, bodyLen * 0.8, bw * 0.14), at(by + bodyLen * 0.45), P.teal, Neon)
 	add(Vector3.one * 0.14, at(by + bl), P.white, Neon, Enum.PartType.Ball) -- đốm sáng đầu mũi
 
 	-- Hắc Long cổ vật: thân rồng đen uốn chữ S men theo sống kiếm, vảy kim loại.
 	local dragon = Color3.fromRGB(9, 12, 19)
 	local scale = Color3.fromRGB(30, 34, 43)
-	local ember = Color3.fromRGB(190, 38, 34)
+	local ember = Color3.fromRGB(220, 38, 52)
 	local pts = {}
 	for i = 0, 12 do
 		local t = i / 12
@@ -16218,7 +16241,7 @@ local function buildSword(blade, accent, big)
 		return newPart({ Size = size, CFrame = cf, Color = color, Material = mat, Shape = shape, Parent = m })
 	end
 
-	local core = add(Vector3.new(0.08, 6.0, 0.08), CFrame.new(), P.white, Enum.Material.Neon)
+	local core = add(Vector3.new(0.08, 6.0, 0.08), CFrame.new(), P.teal, Enum.Material.Neon)
 	swordParts(add, -2.75, 6.05, 0.95, blade, accent, { cyl = true, y0 = -3.05, y1 = -4.4 })
 	if big then bladeSpark(core, blade, 28) end
 	m.PrimaryPart = core
@@ -16275,7 +16298,7 @@ local function buildSword(blade, accent, big)
 	trail.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, P.white),
 		ColorSequenceKeypoint.new(0.4, blade),
-		ColorSequenceKeypoint.new(1, P.blue),
+		ColorSequenceKeypoint.new(1, P.teal),
 	})
 	trail.Transparency = NumberSequence.new({ kp(0, 0.1), kp(1, 1) })
 	trail.WidthScale = NumberSequence.new({ kp(0, 1), kp(1, 0.15) })
@@ -16319,7 +16342,7 @@ local function cometTail(core, color, scale)
 	e.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, P.white),
 		ColorSequenceKeypoint.new(0.35, color),
-		ColorSequenceKeypoint.new(1, P.blue),
+		ColorSequenceKeypoint.new(1, P.teal),
 	})
 	e.LightEmission = 1
 	e.LightInfluence = 0
@@ -16540,7 +16563,7 @@ local function energyHelix(centerFn, t0, t1, r0, r1, height, count, color, dirSi
 		tr.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, P.white),
 			ColorSequenceKeypoint.new(0.4, color),
-			ColorSequenceKeypoint.new(1, P.blue),
+			ColorSequenceKeypoint.new(1, P.teal),
 		})
 		tr.Transparency = NumberSequence.new({ kp(0, 0.25), kp(1, 1) })
 		tr.WidthScale = NumberSequence.new({ kp(0, 1), kp(1, 0) })
@@ -17015,18 +17038,18 @@ local function ghostBlade(posA, posB, color)
 end
 
 local COMBO = {
-	{ tilt = math.rad(-46), size = 1.0, dist = 46, life = 0.38, anim = "Slash", busy = 0.34, arcs = 1 },
-	{ tilt = math.rad(52), size = 1.05, dist = 50, life = 0.38, anim = "Slash", busy = 0.34, arcs = 1 },
-	{ tilt = math.rad(-78), size = 1.15, dist = 54, life = 0.4, anim = "Lunge", busy = 0.38, arcs = 2 },
-	{ tilt = math.rad(80), size = 1.25, dist = 58, life = 0.42, anim = "Slash", busy = 0.4, arcs = 3 },
-	{ tilt = math.rad(90), size = 1.65, dist = 68, life = 0.52, anim = "Lunge", busy = 0.66, finisher = true, arcs = 7 },
+	{ tilt = math.rad(-46), size = 1.0, dist = 46, life = 0.38, anim = "Slash", busy = 0.17, arcs = 2 },
+	{ tilt = math.rad(52), size = 1.05, dist = 50, life = 0.38, anim = "Slash", busy = 0.17, arcs = 2 },
+	{ tilt = math.rad(-78), size = 1.15, dist = 54, life = 0.4, anim = "Lunge", busy = 0.19, arcs = 3 },
+	{ tilt = math.rad(80), size = 1.25, dist = 58, life = 0.42, anim = "Slash", busy = 0.20, arcs = 4 },
+	{ tilt = math.rad(90), size = 1.65, dist = 68, life = 0.52, anim = "Lunge", busy = 0.34, finisher = true, arcs = 9 },
 }
 
 local SWORDS = {
-	{ name = "Thanh Phong Kiếm", blade = "cyan", accent = "teal", len = 4.2, wide = 1.0 },
-	{ name = "Ngọc Hàn Kiếm", blade = "teal", accent = "white", len = 4.8, wide = 1.1 },
-	{ name = "Lam Thiên Kiếm", blade = "blue", accent = "cyan", len = 5.6, wide = 1.3 },
-	{ name = "Bạch Long Kiếm", blade = "mint", accent = "white", len = 6.4, wide = 1.6 },
+	{ name = "Hắc Kim Long Kiếm", blade = "cyan", accent = "teal", len = 4.8, wide = 1.15 },
+	{ name = "Xích Ngọc Trảm", blade = "teal", accent = "mint", len = 5.2, wide = 1.2 },
+	{ name = "Huyết Ảnh Kiếm", blade = "blue", accent = "cyan", len = 5.8, wide = 1.35 },
+	{ name = "Thiên Mệnh Cổ Kiếm", blade = "mint", accent = "white", len = 6.6, wide = 1.55 },
 }
 
 local function buildTool(cfg)
@@ -17103,7 +17126,7 @@ local function buildTool(cfg)
 		t.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, P.white),
 			ColorSequenceKeypoint.new(0.4, blade),
-			ColorSequenceKeypoint.new(1, P.blue),
+			ColorSequenceKeypoint.new(1, P.teal),
 		})
 		t.Transparency = NumberSequence.new({ kp(0, trans0), kp(1, 1) })
 		t.WidthScale = NumberSequence.new({ kp(0, 1), kp(1, 0.1) })
@@ -17174,7 +17197,7 @@ local function buildTool(cfg)
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 
 		local now = os.clock()
-		if now - lastHit > 1.1 then comboI = 0 end
+		if now - lastHit > 0.72 then comboI = 0 end
 		comboI = comboI % #COMBO + 1
 		lastHit = now
 		local step = COMBO[comboI]
@@ -17195,11 +17218,16 @@ local function buildTool(cfg)
 			while os.clock() - t0 < step.busy and core.Parent do
 				local cf = core.CFrame
 				ghostBlade(cf:PointToWorldSpace(Vector3.new(0, L / 2 + 0.2, 0)), cf:PointToWorldSpace(Vector3.new(0, -L / 2 - 0.2, 0)), blade)
-				task.wait(lite() and 0.14 or 0.06)
+				task.wait(lite() and 0.08 or 0.025)
 			end
 		end)
 
 		if root then
+			-- Nhún người theo nhịp combo; đòn kết thúc bật cao hơn để tạo cảm giác không chiến.
+			pcall(function()
+				local v = root.AssemblyLinearVelocity
+				root.AssemblyLinearVelocity = Vector3.new(v.X, math.max(v.Y, step.finisher and 30 or 10), v.Z)
+			end)
 			-- bọc pcall: lỗi VFX không được làm kẹt busy=true (kiếm sẽ không chém được nữa)
 			local okFx, errFx = pcall(function()
 			crescent(root, { tilt = step.tilt, size = step.size * W ^ 0.4, dist = step.dist, life = step.life, c1 = blade })
@@ -17224,7 +17252,7 @@ local function buildTool(cfg)
 			end
 			if step.finisher then
 				shakeCamera(1.1, 0.25)
-				speedLines(0.2, blade)
+				speedLines(0.32, blade)
 			end
 			end)
 			if not okFx then warn("VanKiem M1:", errFx) end
@@ -17264,6 +17292,8 @@ give = function()
 	-- Chỉ xóa các kiếm thuộc bộ Vạn Kiếm này, không đụng tới Tool khác của người chơi.
 	local ownedSwordNames = {}
 	for _, cfg in ipairs(SWORDS) do ownedSwordNames[cfg.name] = true end
+	-- v19 đổi tên bộ kiếm: vẫn dọn tên của các bản cũ (không có Attribute VanKiem) để khỏi bị trùng kiếm
+	for _, n in ipairs({ "Thanh Phong Kiếm", "Ngọc Hàn Kiếm", "Lam Thiên Kiếm", "Bạch Long Kiếm" }) do ownedSwordNames[n] = true end
 	local function isOldVanKiem(item)
 		if not (item:IsA("Tool") or item:IsA("Model")) then return false end
 		if item:GetAttribute("VanKiem") == true then return true end
@@ -17314,6 +17344,107 @@ local function getTemplates()
 	end
 	return tplCache.list, tplCache.giant
 end
+
+----------------------------------------------------------------
+-- NGỰ KIẾM PHI HÀNH: nhân vật bay vút lên, kiếm hộ thể xoay quanh,
+-- sau đó lao về phía hướng camera với vệt kiếm và vòng xung kích.
+----------------------------------------------------------------
+local flightBusy = false
+local function castSwordFlight()
+	if flightBusy or skillActive then return end
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then return end
+	flightBusy = true
+	flightBtn.Text = "ĐANG NGỰ KIẾM..."
+	local oldAuto = hum.AutoRotate
+	local swords, conn, gyro, velocity = {}, nil, nil, nil
+
+	-- Mọi thứ chạy trong pcall; phần dọn dẹp bên dưới LUÔN chạy, nếu không lỗi giữa chừng sẽ để nhân vật bay lên mãi + kẹt nút
+	local ok, err = pcall(function()
+		local templates = getTemplates()
+		local n = lite() and 2 or 4
+		for i = 1, n do
+			local sw = templates[(i - 1) % #templates + 1]:Clone()
+			sw:ScaleTo(0.9)
+			sw.Parent = fxFolder
+			table.insert(swords, sw)
+		end
+		gyro = Instance.new("BodyGyro")
+		gyro.Name = "VanKiemFlightGyro"
+		gyro.P = 18000
+		gyro.D = 900
+		gyro.MaxTorque = Vector3.new(1e7, 1e7, 1e7)
+		gyro.CFrame = root.CFrame
+		gyro.Parent = root
+		velocity = Instance.new("BodyVelocity")
+		velocity.Name = "VanKiemFlightVelocity"
+		velocity.MaxForce = Vector3.new(1e7, 1e7, 1e7)
+		velocity.P = 14000
+		velocity.Velocity = Vector3.new(0, 62, 0)
+		velocity.Parent = root
+		hum.AutoRotate = false
+		local t0 = os.clock()
+		conn = RunService.RenderStepped:Connect(function()
+			if not root.Parent then return end
+			local t = os.clock() - t0
+			local cam = workspace.CurrentCamera
+			local look = cam and cam.CFrame.LookVector or root.CFrame.LookVector
+			local flat = Vector3.new(look.X, 0, look.Z)
+			if flat.Magnitude < 0.05 then flat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z) end
+			if flat.Magnitude < 0.05 then flat = Vector3.new(0, 0, -1) end
+			flat = flat.Unit
+			gyro.CFrame = CFrame.lookAt(root.Position, root.Position + flat + Vector3.new(0, 0.12, 0))
+			local forwardSpeed = t < 0.65 and 18 or (t < 2.3 and 92 or 28)
+			local verticalSpeed = t < 0.55 and 58 or (t < 1.35 and 9 or -12)
+			velocity.Velocity = flat * forwardSpeed + Vector3.new(0, verticalSpeed, 0)
+			for i, sw in ipairs(swords) do
+				if sw.Parent then
+					local a = t * 5.5 + (i / #swords) * math.pi * 2
+					local pos = root.Position + Vector3.new(math.cos(a) * 5, 1.8 + math.sin(a * 1.7) * 1.2, math.sin(a) * 5)
+					local dir = (flat + Vector3.new(0, 0.12, 0)).Unit
+					sw:PivotTo(CFrame.lookAt(pos, pos + dir) * CFrame.Angles(math.rad(90), 0, a))
+				end
+			end
+		end)
+		glow(root.Position, 26, P.cyan, 0.65, { streak = true })
+		shockRing(root.Position, 22, P.teal, 0.45, 3)
+		burst(root.Position, { count = lite() and 10 or 22, speed = 46, life = 0.6, size = 2.2, c0 = P.white, c1 = P.cyan })
+		local tEnd = os.clock() + 2.8
+		while os.clock() < tEnd and root.Parent and hum.Parent and hum.Health > 0 do
+			task.wait()
+		end
+	end)
+	if not ok then warn("VanKiem flight:", err) end
+
+	if conn then conn:Disconnect() end
+	if velocity then velocity:Destroy() end
+	if gyro then gyro:Destroy() end
+	for _, sw in ipairs(swords) do
+		if sw.Parent then
+			pcall(function()
+				burst(sw:GetPivot().Position, { count = 5, speed = 28, life = 0.35, size = 1.3, c0 = P.white, c1 = P.teal })
+			end)
+			sw:Destroy()
+		end
+	end
+	if hum.Parent then hum.AutoRotate = oldAuto end
+	if root.Parent then
+		pcall(function()
+			shockRing(root.Position, 18, P.cyan, 0.4, 2)
+			burst(root.Position, { count = 10, speed = 30, life = 0.45, size = 1.5, c0 = P.white, c1 = P.teal })
+		end)
+	end
+	flightBtn.Text = "NGỰ KIẾM PHI HÀNH"
+	flightBusy = false
+end
+flightBtn.Activated:Connect(castSwordFlight)
+-- Gỡ kết nối phím G của lần chạy trước, tránh bấm G kích hoạt 2 lần khi chạy lại script
+if env.__VanKiemKeyConn then pcall(function() env.__VanKiemKeyConn:Disconnect() end) end
+env.__VanKiemKeyConn = UserInputService.InputBegan:Connect(function(input, processed)
+	if not processed and input.KeyCode == Enum.KeyCode.G then castSwordFlight() end
+end)
 
 ----------------------------------------------------------------
 -- VÒNG NHỎ (mỗi vòng = 1 thanh kiếm): nhẹ, chỉ viền + rune, không CanvasGroup
@@ -17389,7 +17520,7 @@ local function playerAura(char, root, tpls)
 	mist.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, P.white),
 		ColorSequenceKeypoint.new(0.4, P.teal),
-		ColorSequenceKeypoint.new(1, P.blue),
+		ColorSequenceKeypoint.new(1, P.teal),
 	})
 	mist.LightEmission = 1
 	mist.LightInfluence = 0
@@ -17431,7 +17562,7 @@ local function playerAura(char, root, tpls)
 		ColorSequenceKeypoint.new(0, P.white),
 		ColorSequenceKeypoint.new(0.25, P.mint),
 		ColorSequenceKeypoint.new(0.6, P.cyan),
-		ColorSequenceKeypoint.new(1, P.blue),
+		ColorSequenceKeypoint.new(1, P.teal),
 	})
 	flame.LightEmission = 0.85
 	flame.LightInfluence = 0
@@ -17513,7 +17644,7 @@ local function playerAura(char, root, tpls)
 		tr.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, P.white),
 			ColorSequenceKeypoint.new(0.4, P.cyan),
-			ColorSequenceKeypoint.new(1, P.blue),
+			ColorSequenceKeypoint.new(1, P.teal),
 		})
 		tr.Transparency = NumberSequence.new({ kp(0, 0.2), kp(1, 1) })
 		tr.WidthScale = NumberSequence.new({ kp(0, 1), kp(1, 0) })
@@ -17952,6 +18083,16 @@ local function runSkill(target)
 	-- Hiệu ứng báo cast tức thì; không để người chơi tưởng nút skill bị liệt khi máy dựng model.
 	local castRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if castRoot then
+		-- Nhấc nhân vật lên khi khai chiêu, tạo cảm giác ngự không trước khi kiếm trận mở ra.
+		pcall(function()
+			local lift = Instance.new("BodyVelocity")
+			lift.Name = "VanKiemCastLift"
+			lift.MaxForce = Vector3.new(0, 1e7, 0)
+			lift.P = 9000
+			lift.Velocity = Vector3.new(0, 38, 0)
+			lift.Parent = castRoot
+			Debris:AddItem(lift, 0.48)
+		end)
 		pcall(function()
 			glow(castRoot.Position, 28, P.white, 0.55, { streak = true })
 			shockRing(castRoot.Position + Vector3.new(0, 0.5, 0), 24, P.cyan, 0.45, 3)
@@ -18102,7 +18243,7 @@ local function runSkill(target)
 		local oA = pointCF(Vector3.zero, dir, f.a)
 		local oStart = oD * wob
 		local final = hit - dir * (TIP * k - SINK * k)
-		local WD = 0.15
+		local WD = 0.07
 		local upPos = start + v0 * WD * 0.5 + Vector3.new(0, 10, 0)
 		animate(WD, function(u)
 			local shiver = Vector3.new(math.sin(u * 60 + f.a), math.cos(u * 53), math.sin(u * 47 + 1)) * 0.35 * math.sin(u * math.pi)
@@ -18119,7 +18260,7 @@ local function runSkill(target)
 				ringCF(pointCF(upPos - dir * 6, dir, 0), 30, P.white, 0.3)
 			end
 		end)
-		local dur = dist / rnd(520, 700)
+		local dur = dist / rnd(2080, 2800) -- x4 tốc độ phóng kiếm
 		local side = dir:Cross(Vector3.yAxis)
 		if side.Magnitude < 0.1 then side = Vector3.xAxis end
 		side = side.Unit
@@ -18142,7 +18283,7 @@ local function runSkill(target)
 		if tail then tail.Rate = 0 end
 		impactSmall(hit, i)
 
-		task.wait(rnd(0.35, 0.7))
+		task.wait(rnd(0.10, 0.22))
 		burst(hit + Vector3.new(0, 8, 0), { count = 8, speed = 40, life = 0.5, size = 3.5, grav = 15 })
 		animate(0.3, function(a) m:ScaleTo(k * (1 - a) + 0.05) end, smooth)
 		m:Destroy()
@@ -18536,7 +18677,7 @@ skinBtn.Activated:Connect(function()
 end)
 
 btn.Activated:Connect(function()
-	if isCoolingDown then return end
+	if isCoolingDown or flightBusy then return end
 	local pos = getTargetPos()
 	if not pos then return end
 
@@ -18548,7 +18689,9 @@ btn.Activated:Connect(function()
 	local failed = false
 	task.spawn(function()
 		local fov0 = Camera.FieldOfView
+		skillActive = true
 		local ok, err = pcall(runSkill, pos)
+		skillActive = false
 		if not ok then
 			failed = true -- skill lỗi: không bắt chờ hết 50s hồi chiêu
 			failCleanup(err, fov0)
