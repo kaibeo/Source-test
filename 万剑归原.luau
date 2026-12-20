@@ -1,3 +1,4 @@
+--// v20: NGỰ KIẾM PHI HÀNH dạng bật/tắt - đứng trên đại kiếm, bay theo hướng điều khiển, nút LƯỚT (dịch chuyển nhanh + hiệu ứng).
 --// v19: HẮC KIM NGỌC HUYẾT + COMBO CHỚP NHOÁNG x4 + NGỰ KIẾM PHI HÀNH
 --// v18: REPLACE OLD SWORD MODELS - xóa Tool/Model Vạn Kiếm cũ theo tên và Attribute trước khi cấp bộ kiếm Hắc Long mới.
 --// v13: LÀM LẠI VFX ĐIỆN ẢNH - texture độ phân giải cao (glow/flare/star/ring 512, khói 1024, phù văn 1024), gỡ toàn bộ hiệu ứng nhựa cũ (ForceField/Neon/UIStroke), camera cutscene đạo diễn theo timeline, DOF + vignette + dolly zoom, aura & trận đồ mới.
@@ -15245,6 +15246,7 @@ local env = (typeof(getgenv) == "function" and getgenv()) or _G
 if env.__VanKiemConn then pcall(function() env.__VanKiemConn:Disconnect() end) end
 -- Chạy lại script giữa lúc đang cutscene: gỡ camera scriptable + bật lại điều khiển, nếu không camera sẽ kẹt
 pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
+pcall(function() RunService:UnbindFromRenderStep("VanKiemFlight") end)
 if env.__VanKiemCineOn then
 	env.__VanKiemCineOn = nil
 	pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
@@ -15600,6 +15602,26 @@ flightStroke.Color = P.cyan
 flightStroke.Thickness = 1.6
 flightStroke.Parent = flightBtn
 
+-- Nút LƯỚT: chỉ hiện khi đang ngự kiếm (phím F)
+local dashBtn = Instance.new("TextButton")
+dashBtn.Name = "FlightDashBtn"
+dashBtn.Size = UDim2.fromOffset(190, 40)
+dashBtn.Position = UDim2.new(1, -210, 1, -266)
+dashBtn.BackgroundColor3 = Color3.fromRGB(10, 13, 17)
+dashBtn.AutoButtonColor = false
+dashBtn.Font = Enum.Font.GothamBold
+dashBtn.TextSize = 13
+dashBtn.Text = "LƯỚT (F)"
+dashBtn.TextColor3 = P.mint
+dashBtn.ZIndex = 5
+dashBtn.Visible = false
+dashBtn.Parent = screenGui
+Instance.new("UICorner", dashBtn).CornerRadius = UDim.new(0, 10)
+local dashStroke = Instance.new("UIStroke")
+dashStroke.Color = P.cyan
+dashStroke.Thickness = 1.6
+dashStroke.Parent = dashBtn
+
 local function refreshUI()
 	local dark = Color3.new(0, 0, 0)
 	bgGrad.Color = ColorSequence.new(P.blue:Lerp(dark, 0.78), P.blue:Lerp(dark, 0.92))
@@ -15616,6 +15638,8 @@ local function refreshUI()
 	skinBtn.Text = "SKIN · " .. P.name
 	flightBtn.TextColor3 = P.mint
 	flightStroke.Color = P.cyan
+	dashBtn.TextColor3 = P.mint
+	dashStroke.Color = P.cyan
 end
 refreshUI()
 
@@ -17350,100 +17374,221 @@ end
 -- sau đó lao về phía hướng camera với vệt kiếm và vòng xung kích.
 ----------------------------------------------------------------
 local flightBusy = false
-local function castSwordFlight()
+local flightState = nil
+local FLIGHT = { SPEED = 78, VERT = 55, SCALE = 2.2, DASH_DIST = 72, DASH_CD = 2.5 }
+
+local function stopFlight()
+	if flightState then flightState.stop() end
+end
+local function dashFlight()
+	if flightState then flightState.dash() end
+end
+
+local function startFlight()
 	if flightBusy or skillActive then return end
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not root or not hum or hum.Health <= 0 then return end
 	flightBusy = true
-	flightBtn.Text = "ĐANG NGỰ KIẾM..."
-	local oldAuto = hum.AutoRotate
-	local swords, conn, gyro, velocity = {}, nil, nil, nil
+	flightBtn.Text = "TẮT NGỰ KIẾM"
+	dashBtn.Visible = true
 
-	-- Mọi thứ chạy trong pcall; phần dọn dẹp bên dưới LUÔN chạy, nếu không lỗi giữa chừng sẽ để nhân vật bay lên mãi + kẹt nút
-	local ok, err = pcall(function()
-		local templates = getTemplates()
-		local n = lite() and 2 or 4
-		for i = 1, n do
-			local sw = templates[(i - 1) % #templates + 1]:Clone()
-			sw:ScaleTo(0.9)
-			sw.Parent = fxFolder
-			table.insert(swords, sw)
+	local S = { alive = true, dashAt = 0 }
+	flightState = S
+	local old = { auto = hum.AutoRotate, ws = hum.WalkSpeed }
+	local sword, gyro, bv
+	local feet = (hum.RigType == Enum.HumanoidRigType.R15) and (hum.HipHeight + root.Size.Y / 2) or 3
+	local standY = feet + 0.25
+	local vel, boost = Vector3.zero, Vector3.zero
+	local lv = root.CFrame.LookVector
+	local heading = Vector3.new(lv.X, 0, lv.Z)
+	heading = heading.Magnitude > 0.05 and heading.Unit or Vector3.new(0, 0, -1)
+	local pitchS, roll = 0, 0
+	local tStart = os.clock()
+
+	function S.stop()
+		if not S.alive then return end
+		S.alive = false
+		if flightState == S then flightState = nil end
+		pcall(function() RunService:UnbindFromRenderStep("VanKiemFlight") end)
+		if bv then pcall(function() bv:Destroy() end) end
+		if gyro then pcall(function() gyro:Destroy() end) end
+		if hum.Parent then
+			pcall(function()
+				hum.AutoRotate = old.auto
+				hum.WalkSpeed = old.ws
+				hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
+				hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+				hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+				hum:ChangeState(Enum.HumanoidStateType.Freefall)
+			end)
 		end
+		if sword then
+			local sw = sword
+			pcall(function()
+				burst(sw:GetPivot().Position, { count = lite() and 8 or 16, speed = 34, life = 0.45, size = 1.8, c0 = P.white, c1 = P.cyan })
+			end)
+			task.spawn(function()
+				pcall(function()
+					local s0 = sw:GetScale()
+					animate(0.35, function(a) if sw.Parent then sw:ScaleTo(math.max(s0 * (1 - a), 0.05)) end end, smooth)
+				end)
+				pcall(function() sw:Destroy() end)
+			end)
+		end
+		flightBtn.Text = "NGỰ KIẾM PHI HÀNH"
+		dashBtn.Visible = false
+		flightBusy = false
+	end
+
+	function S.dash()
+		local now = os.clock()
+		if not S.alive or not root.Parent or now - S.dashAt < FLIGHT.DASH_CD then return end
+		S.dashAt = now
+		local cam = workspace.CurrentCamera
+		local d3 = (vel.Magnitude > 6) and vel.Unit or cam.CFrame.LookVector
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { char, fxFolder }
+		params.IgnoreWater = true
+		local dist = FLIGHT.DASH_DIST
+		local hit = workspace:Raycast(root.Position, d3 * (dist + 4), params)
+		if hit then dist = math.max(hit.Distance - 5, 4) end -- không lướt xuyên tường
+		local a = root.Position
+		local b = a + d3 * dist
+
+		dashBtn.TextTransparency = 0.6
+		task.delay(FLIGHT.DASH_CD, function() dashBtn.TextTransparency = 0 end)
+
+		-- hiệu ứng lướt: vệt sáng dọc đường đi, vòng xung kích hai đầu, bóng kiếm, vạch tốc độ, FOV giật
+		pcall(function()
+			glow(a, 32, P.white, 0.35, { streak = true })
+			ringCF(pointCF(a, d3, 0), 28, P.cyan, 0.35)
+			chain({ a, a:Lerp(b, 0.5), b }, P.cyan, 6, 0.45, 0.2)
+			chain({ a, b }, P.white, 2.2, 0.35, 0.1)
+			for i = 1, 5 do
+				local p = a:Lerp(b, i / 6)
+				task.delay(i * 0.025, function()
+					glow(p, 13, P.cyan, 0.3)
+					burst(p, { count = 5, speed = 16, life = 0.3, size = 1.5, c0 = P.white, c1 = P.cyan, grav = 0 })
+				end)
+			end
+			speedLines(0.4, P.cyan)
+			screenFlash(0.2, 0.22)
+			shakeCamera(0.7, 0.2)
+			local f0 = cam.FieldOfView
+			tw(cam, 0.07, { FieldOfView = f0 + 16 }, Enum.EasingStyle.Sine)
+			task.delay(0.12, function() tw(cam, 0.45, { FieldOfView = f0 }, Enum.EasingStyle.Quad) end)
+		end)
+
+		root.CFrame = root.CFrame + d3 * dist
+		boost = d3 * 150
+
+		pcall(function()
+			glow(b, 30, P.white, 0.4, { streak = true })
+			ringCF(pointCF(b, d3, 0), 24, P.teal, 0.4)
+			burst(b, { count = lite() and 8 or 18, speed = 40, life = 0.5, size = 2, c0 = P.white, c1 = P.cyan, grav = 0 })
+		end)
+	end
+
+	local function setup()
+		local _, giantTpl = getTemplates()
+		sword = giantTpl:Clone()
+		sword:ScaleTo(FLIGHT.SCALE)
+		sword:PivotTo(root.CFrame * CFrame.new(0, -standY, 0))
+		sword.Parent = fxFolder
+		materialize(sword, 0.35)
+
 		gyro = Instance.new("BodyGyro")
 		gyro.Name = "VanKiemFlightGyro"
 		gyro.P = 18000
 		gyro.D = 900
-		gyro.MaxTorque = Vector3.new(1e7, 1e7, 1e7)
+		gyro.MaxTorque = Vector3.new(0, 1e7, 0) -- chỉ xoay quanh trục dọc, nhân vật luôn đứng thẳng
 		gyro.CFrame = root.CFrame
 		gyro.Parent = root
-		velocity = Instance.new("BodyVelocity")
-		velocity.Name = "VanKiemFlightVelocity"
-		velocity.MaxForce = Vector3.new(1e7, 1e7, 1e7)
-		velocity.P = 14000
-		velocity.Velocity = Vector3.new(0, 62, 0)
-		velocity.Parent = root
-		hum.AutoRotate = false
-		local t0 = os.clock()
-		conn = RunService.RenderStepped:Connect(function()
-			if not root.Parent then return end
-			local t = os.clock() - t0
-			local cam = workspace.CurrentCamera
-			local look = cam and cam.CFrame.LookVector or root.CFrame.LookVector
-			local flat = Vector3.new(look.X, 0, look.Z)
-			if flat.Magnitude < 0.05 then flat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z) end
-			if flat.Magnitude < 0.05 then flat = Vector3.new(0, 0, -1) end
-			flat = flat.Unit
-			gyro.CFrame = CFrame.lookAt(root.Position, root.Position + flat + Vector3.new(0, 0.12, 0))
-			local forwardSpeed = t < 0.65 and 18 or (t < 2.3 and 92 or 28)
-			local verticalSpeed = t < 0.55 and 58 or (t < 1.35 and 9 or -12)
-			velocity.Velocity = flat * forwardSpeed + Vector3.new(0, verticalSpeed, 0)
-			for i, sw in ipairs(swords) do
-				if sw.Parent then
-					local a = t * 5.5 + (i / #swords) * math.pi * 2
-					local pos = root.Position + Vector3.new(math.cos(a) * 5, 1.8 + math.sin(a * 1.7) * 1.2, math.sin(a) * 5)
-					local dir = (flat + Vector3.new(0, 0.12, 0)).Unit
-					sw:PivotTo(CFrame.lookAt(pos, pos + dir) * CFrame.Angles(math.rad(90), 0, a))
-				end
-			end
-		end)
-		glow(root.Position, 26, P.cyan, 0.65, { streak = true })
-		shockRing(root.Position, 22, P.teal, 0.45, 3)
-		burst(root.Position, { count = lite() and 10 or 22, speed = 46, life = 0.6, size = 2.2, c0 = P.white, c1 = P.cyan })
-		local tEnd = os.clock() + 2.8
-		while os.clock() < tEnd and root.Parent and hum.Parent and hum.Health > 0 do
-			task.wait()
-		end
-	end)
-	if not ok then warn("VanKiem flight:", err) end
+		bv = Instance.new("BodyVelocity")
+		bv.Name = "VanKiemFlightVelocity"
+		bv.MaxForce = Vector3.new(1e7, 1e7, 1e7)
+		bv.P = 14000
+		bv.Velocity = Vector3.zero
+		bv.Parent = root
 
-	if conn then conn:Disconnect() end
-	if velocity then velocity:Destroy() end
-	if gyro then gyro:Destroy() end
-	for _, sw in ipairs(swords) do
-		if sw.Parent then
-			pcall(function()
-				burst(sw:GetPivot().Position, { count = 5, speed = 28, life = 0.35, size = 1.3, c0 = P.white, c1 = P.teal })
-			end)
-			sw:Destroy()
-		end
-	end
-	if hum.Parent then hum.AutoRotate = oldAuto end
-	if root.Parent then
-		pcall(function()
-			shockRing(root.Position, 18, P.cyan, 0.4, 2)
-			burst(root.Position, { count = 10, speed = 30, life = 0.45, size = 1.5, c0 = P.white, c1 = P.teal })
+		-- Giữ tư thế đứng khi lơ lửng: tắt trạng thái rơi/nhảy + WalkSpeed 0 (MoveDirection vẫn đọc được input)
+		hum.AutoRotate = false
+		hum.WalkSpeed = 0
+		hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
+		hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+
+		glow(root.Position, 28, P.cyan, 0.6, { streak = true })
+		shockRing(root.Position - Vector3.new(0, feet, 0), 24, P.teal, 0.45, 3)
+		burst(root.Position, { count = lite() and 10 or 22, speed = 46, life = 0.6, size = 2.2, c0 = P.white, c1 = P.cyan })
+
+		-- Cập nhật SAU bước vật lý của nhân vật (priority Character+1): kiếm bám sát chân, không bị trễ 1 khung -> hết nhấp nháy
+		RunService:BindToRenderStep("VanKiemFlight", Enum.RenderPriority.Character.Value + 1, function(dt)
+			if not S.alive then return end
+			if not root.Parent or not hum.Parent or hum.Health <= 0 or not sword.Parent then
+				S.stop()
+				return
+			end
+			local now = os.clock()
+			local cam = workspace.CurrentCamera
+			local look = cam.CFrame.LookVector
+			local flatLook = Vector3.new(look.X, 0, look.Z)
+			flatLook = flatLook.Magnitude > 0.05 and flatLook.Unit or heading
+			local flatRight = flatLook:Cross(Vector3.yAxis)
+
+			local md = hum.MoveDirection
+			local moving = md.Magnitude > 0.05
+			local fwdIn, rgtIn = md:Dot(flatLook), md:Dot(flatRight)
+			local want = Vector3.zero
+			if moving then want = (look * fwdIn + flatRight * rgtIn) * FLIGHT.SPEED end
+			if not UserInputService:GetFocusedTextBox() then
+				if UserInputService:IsKeyDown(Enum.KeyCode.Space) then want += Vector3.new(0, FLIGHT.VERT, 0) end
+				if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then want -= Vector3.new(0, FLIGHT.VERT, 0) end
+			end
+			local ti = now - tStart
+			if ti < 0.55 then want += Vector3.new(0, 26 * (1 - ti / 0.55), 0) end -- nhún lên lúc khởi động
+
+			vel = vel:Lerp(want, damp(moving and 3.5 or 2.2, dt))
+			boost = boost * math.exp(-6 * dt)
+			bv.Velocity = vel + boost
+
+			-- hướng mũi kiếm: theo hướng bay; đứng yên thì theo hướng camera
+			local flatV = Vector3.new(vel.X, 0, vel.Z)
+			local target = (flatV.Magnitude > 4) and flatV.Unit or flatLook
+			local nh = heading:Lerp(target, damp(7, dt))
+			if nh.Magnitude > 0.05 then heading = nh.Unit end
+			pitchS += (math.clamp(vel.Y / FLIGHT.SPEED, -0.6, 0.6) - pitchS) * damp(5, dt)
+			roll += (-rgtIn * 0.35 - roll) * damp(5, dt)
+
+			local nose = (heading * math.cos(pitchS * 0.6) + Vector3.yAxis * math.sin(pitchS * 0.6)).Unit
+			local up = (Vector3.yAxis - nose * nose.Y).Unit
+			local pos = root.Position - Vector3.new(0, standY, 0)
+			sword:PivotTo(CFrame.fromMatrix(pos, up, nose) * CFrame.Angles(0, roll, 0))
+			gyro.CFrame = CFrame.lookAt(root.Position, root.Position + heading)
 		end)
 	end
-	flightBtn.Text = "NGỰ KIẾM PHI HÀNH"
-	flightBusy = false
+
+	local ok, err = pcall(setup)
+	if not ok then
+		warn("VanKiem flight:", err)
+		S.stop()
+	end
 end
-flightBtn.Activated:Connect(castSwordFlight)
--- Gỡ kết nối phím G của lần chạy trước, tránh bấm G kích hoạt 2 lần khi chạy lại script
+
+local function toggleFlight()
+	if flightState then stopFlight() else startFlight() end
+end
+flightBtn.Activated:Connect(toggleFlight)
+dashBtn.Activated:Connect(dashFlight)
+-- Gỡ kết nối phím của lần chạy trước, tránh kích hoạt 2 lần khi chạy lại script
 if env.__VanKiemKeyConn then pcall(function() env.__VanKiemKeyConn:Disconnect() end) end
 env.__VanKiemKeyConn = UserInputService.InputBegan:Connect(function(input, processed)
-	if not processed and input.KeyCode == Enum.KeyCode.G then castSwordFlight() end
+	if processed then return end
+	if input.KeyCode == Enum.KeyCode.G then toggleFlight()
+	elseif input.KeyCode == Enum.KeyCode.F then dashFlight() end
 end)
 
 ----------------------------------------------------------------
@@ -18677,9 +18822,10 @@ skinBtn.Activated:Connect(function()
 end)
 
 btn.Activated:Connect(function()
-	if isCoolingDown or flightBusy then return end
+	if isCoolingDown then return end
 	local pos = getTargetPos()
 	if not pos then return end
+	if flightBusy then stopFlight() end -- đang ngự kiếm thì hạ xuống trước khi tung skill
 
 	isCoolingDown = true
 	label.TextColor3 = Color3.fromRGB(150, 175, 200)
