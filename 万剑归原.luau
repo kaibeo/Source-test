@@ -1,3 +1,4 @@
+--// v15: HẮC LONG CỔ KIẾM - tối ưu tải skill, giảm số kiếm đồng thời trên mobile, giảm GUI/particle.
 --// v13: LÀM LẠI VFX ĐIỆN ẢNH - texture độ phân giải cao (glow/flare/star/ring 512, khói 1024, phù văn 1024), gỡ toàn bộ hiệu ứng nhựa cũ (ForceField/Neon/UIStroke), camera cutscene đạo diễn theo timeline, DOF + vignette + dolly zoom, aura & trận đồ mới.
 --// v12: AURA người chơi nâng cấp - ngọn khí bốc quanh thân, vỏ năng lượng thở nhịp, trận đồ quay dưới chân, dải sáng xoáy, vòng sáng dâng từ chân lên đầu, cột sáng + bùng nổ khi tăng uy áp.
 --// v11: VFX phong cách RPG - sóng cầu nổ, vòng sóng đứng, quả cầu tụ năng lượng, phun trào cột sáng, khung hình va chạm manga, hào quang đại kiếm, bùng nổ khi cast.
@@ -18,12 +19,13 @@ local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local Debris = game:GetService("Debris")
 local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 local Camera = workspace.CurrentCamera
 
-local CFG = { COOLDOWN = 50, RADIUS = 240, SKY = 130, GIANT = 18, COUNT = 110 }
+local CFG = { COOLDOWN = 50, RADIUS = 210, SKY = 130, GIANT = 16, COUNT = 56 }
 local TIP, SINK = 3.4, 1.6
 local GRIP_ROT = CFrame.Angles(0, 0, 0)
 local isCoolingDown = false
@@ -15322,7 +15324,7 @@ if env.__VanKiemPerf then pcall(function() env.__VanKiemPerf:Disconnect() end) e
 env.__VanKiemPerf = RunService.Heartbeat:Connect(function(dt)
 	if dt > 0 then perf.fps += (1 / dt - perf.fps) * math.min(dt * 2, 1) end
 end)
-local function lite() return perf.fps < 40 end
+local function lite() return UserInputService.TouchEnabled or perf.fps < 42 end
 
 local function waitUntil(t)
 	local d = t - os.clock()
@@ -15593,9 +15595,14 @@ local function makeLightFX()
 	local bloom = Instance.new("BloomEffect")
 	bloom.Name = "VanKiemBloom"
 	bloom.Intensity = 0
-	bloom.Size = 30
-	bloom.Threshold = 0.9
+	bloom.Size = 42
+	bloom.Threshold = 0.72
 	bloom.Parent = Lighting
+	-- Grade màu điện ảnh: tương phản rõ, màu skin vẫn giữ nguyên.
+	cc.Brightness = 0
+	cc.Contrast = 0.12
+	cc.Saturation = 0.16
+	cc.TintColor = Color3.fromRGB(220, 245, 255)
 	return cc, bloom
 end
 
@@ -15609,8 +15616,8 @@ local function extraFX()
 	r.dof.Name = "VanKiemDOF"
 	r.dof.FarIntensity = 0
 	r.dof.NearIntensity = 0
-	r.dof.FocusDistance = 120
-	r.dof.InFocusRadius = 250
+	r.dof.FocusDistance = 90
+	r.dof.InFocusRadius = 180
 	r.dof.Parent = Lighting
 	r.rays = Instance.new("SunRaysEffect")
 	r.rays.Name = "VanKiemRays"
@@ -15618,8 +15625,10 @@ local function extraFX()
 	r.rays.Spread = 0.8
 	r.rays.Parent = Lighting
 	r.exp0, r.bright0 = Lighting.ExposureCompensation, Lighting.Brightness
-	tw(r.rays, 1, { Intensity = 0.2 })
-	tw(Lighting, 0.8, { ExposureCompensation = r.exp0 - 0.4, Brightness = r.bright0 * 0.6 })
+	tw(r.rays, 1, { Intensity = 0.28 })
+	tw(r.blur, 0.45, { Size = 2 })
+	tw(r.dof, 0.7, { FarIntensity = 0.18, NearIntensity = 0.08 })
+	tw(Lighting, 0.8, { ExposureCompensation = r.exp0 - 0.25, Brightness = r.bright0 * 0.72 })
 	return r
 end
 
@@ -15645,10 +15654,21 @@ local function burst(pos, o)
 		e.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
 	end
 	e.Color = ColorSequence.new(o.c0 or P.white, o.c1 or P.cyan)
-	e.LightEmission = o.smoke and 0.25 or 1
+	e.LightEmission = o.smoke and 0.32 or 1
 	e.LightInfluence = 0
-	e.Size = NumberSequence.new({ kp(0, o.size or 1), kp(1, o.smoke and (o.size or 1) * 1.8 or 0) })
-	e.Transparency = NumberSequence.new({ kp(0, o.smoke and (TX.smoke and 0.2 or 0.6) or 0), kp(0.7, 0.4), kp(1, 1) })
+	e.ZOffset = 1
+	local baseSize = o.size or 1
+	e.Size = NumberSequence.new({
+		kp(0, baseSize * (o.smoke and 0.8 or 0.65)),
+		kp(0.22, baseSize * 1.15),
+		kp(1, o.smoke and baseSize * 2.2 or 0)
+	})
+	e.Transparency = NumberSequence.new({
+		kp(0, o.smoke and (TX.smoke and 0.28 or 0.62) or 0.04),
+		kp(0.35, 0.22),
+		kp(0.72, 0.58),
+		kp(1, 1)
+	})
 	local life = o.life or 0.5
 	e.Lifetime = NumberRange.new(life, life * 1.6)
 	local spd = o.speed or 20
@@ -15660,7 +15680,7 @@ local function burst(pos, o)
 	e.RotSpeed = NumberRange.new(-180, 180)
 	e.Enabled = false
 	e.Parent = p
-	e:Emit(math.max(1, math.floor((o.count or 20) * (lite() and 0.55 or 1) + 0.5)))
+	e:Emit(math.max(1, math.floor((o.count or 20) * (lite() and 0.68 or 1.18) + 0.5)))
 	Debris:AddItem(p, life * 1.6 + 0.6)
 end
 
@@ -15700,10 +15720,14 @@ local function glow(pos, size, color, dur, o)
 		table.insert(imgs, l)
 		return l
 	end
-	img(TX.glow, 1, 1, color, 0.3)
-	img(TX.glow, 0.45, 0.45, color:Lerp(P.white, 0.7), 0.08)
+	img(TX.glow, 1.18, 1.18, color, 0.42)
+	img(TX.glow, 0.72, 0.72, color:Lerp(P.white, 0.45), 0.16)
+	img(TX.glow, 0.28, 0.28, P.white, 0.04)
 	if o.streak then
-		if TX.flare then img(TX.flare, 1.9, 0.475, color:Lerp(P.white, 0.55), 0.12, rnd(-6, 6)) end
+		if TX.flare then
+			img(TX.flare, 2.35, 0.34, color:Lerp(P.white, 0.55), 0.18, rnd(-4, 4))
+			img(TX.flare, 1.5, 0.18, P.white, 0.28, rnd(-3, 3))
+		end
 		if TX.star then
 			local s1 = img(TX.star, 1, 1, P.white, 0.1, rnd(0, 360))
 			tw(s1, dur, { Rotation = s1.Rotation + rnd(18, 40) }, Enum.EasingStyle.Sine)
@@ -15727,7 +15751,7 @@ local function ringCF(cf, diam, color, dur, rev)
 		local sg = Instance.new("SurfaceGui")
 		sg.Face = face
 		sg.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-		sg.CanvasSize = Vector2.new(512, 512)
+		sg.CanvasSize = Vector2.new(256, 256)
 		sg.LightInfluence = 0
 		sg.Brightness = 4
 		sg.Parent = part
@@ -15766,7 +15790,7 @@ local function column(pos, h, r, color, dur)
 	local a1 = Instance.new("Attachment")
 	a1.Position = Vector3.new(0, h, 0)
 	a1.Parent = p
-	local layers = { { 1, 0.7, color }, { 0.6, 0.42, color:Lerp(P.white, 0.5) }, { 0.28, 0.08, P.white } }
+	local layers = { { 1.35, 0.78, color }, { 0.82, 0.48, color:Lerp(P.white, 0.5) }, { 0.38, 0.12, P.white } }
 	for _, L in ipairs(layers) do
 		local textured = TX.streak and L[1] > 0.5
 		local t = L[2] * (textured and 0.45 or 1)
@@ -15819,7 +15843,9 @@ local function chain(points, color, width, life, taper)
 			b.LightEmission = 1
 			b.LightInfluence = 0
 			b.FaceCamera = true
-			b.Segments = 1
+			b.Segments = 6
+			b.CurveSize0 = rnd(-0.35, 0.35)
+			b.CurveSize1 = rnd(-0.35, 0.35)
 			if L[4] and TX.streak then
 				b.Texture = TX.streak
 				b.TextureMode = Enum.TextureMode.Stretch
@@ -16018,6 +16044,16 @@ local function bladeFX(core, y0, y1, w, blade, level)
 	if level >= 2 then
 		beam(att(y0, 90), att(y1, 90), w * 0.3, 0, swirlColor, fade, -R, true)
 	end
+	-- Hồn khí cổ kiếm: một vòng đồng hổ phách và một sợi hắc hỏa mảnh ôm sống kiếm.
+	if level >= 1 then
+		local antique = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(115, 67, 28)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(235, 174, 82)),
+			ColorSequenceKeypoint.new(1, P.white),
+		})
+		beam(att(y0 + len * 0.08, 0), att(y1 - len * 0.04, 0), w * 0.16, 0, antique, { kp(0, 1), kp(0.22, 0.42), kp(0.82, 0.5), kp(1, 1) }, R * 1.35, true)
+		beam(att(y0 + len * 0.12, 90), att(y1 - len * 0.08, 90), w * 0.09, 0, Color3.fromRGB(105, 18, 24), { kp(0, 1), kp(0.3, 0.58), kp(1, 1) }, -R * 1.55, true)
+	end
 	return list
 end
 
@@ -16053,6 +16089,39 @@ local function swordParts(add, by, bl, bw, blade, accent, grip)
 	add(Vector3.new(0.14, bodyLen * 0.8, bw * 0.14), at(by + bodyLen * 0.45), P.white, Neon)
 	add(Vector3.one * 0.14, at(by + bl), P.white, Neon, Enum.PartType.Ball) -- đốm sáng đầu mũi
 
+	-- Hắc Long cổ vật: thân rồng đen uốn chữ S men theo sống kiếm, vảy kim loại.
+	local dragon = Color3.fromRGB(9, 12, 19)
+	local scale = Color3.fromRGB(30, 34, 43)
+	local ember = Color3.fromRGB(190, 38, 34)
+	local pts = {}
+	for i = 0, 12 do
+		local t = i / 12
+		local y = by + 0.22 + bl * 0.76 * t
+		local z = bw * (0.30 + 0.11 * math.sin(t * math.pi * 2.4))
+		local x = 0.10 + 0.035 * math.cos(t * math.pi * 3)
+		pts[#pts + 1] = Vector3.new(x, y, z)
+	end
+	for i, v in ipairs(pts) do
+		local t = (i - 1) / (#pts - 1)
+		local r = bw * (0.105 - 0.035 * t)
+		add(Vector3.new(r * 1.15, math.max(0.12, bl * 0.105), r * 1.15), CFrame.new(v) * CFrame.Angles(0, 0, math.rad(18 * math.sin(t * 9))), dragon, Metal, Enum.PartType.Ball)
+		if i % 2 == 0 then add(Vector3.new(r * 1.3, 0.07, r * 1.3), CFrame.new(v + Vector3.new(-0.035, 0, 0.035)), scale, Metal, Enum.PartType.Ball) end
+	end
+	-- Đầu rồng, mõm, sừng và mắt đỏ hổ phách.
+	local head = pts[#pts] + Vector3.new(0, bl * 0.025, 0)
+	add(Vector3.new(bw * 0.34, bw * 0.34, bw * 0.42), CFrame.new(head), dragon, Metal, Enum.PartType.Ball)
+	add(Vector3.new(bw * 0.22, bw * 0.17, bw * 0.25), CFrame.new(head + Vector3.new(0, bw * 0.13, bw * 0.20)), scale, Metal, Enum.PartType.Ball)
+	for _, side in ipairs({-1, 1}) do
+		add(Vector3.new(0.10, bw * 0.30, 0.10), CFrame.new(head + Vector3.new(0, bw * 0.20, side * bw * 0.19)) * CFrame.Angles(math.rad(-24), 0, math.rad(side * 24)), dragon, Metal, Enum.PartType.Ball)
+		add(Vector3.new(0.055, 0.055, 0.055), CFrame.new(head + Vector3.new(-0.09, bw * 0.04, side * bw * 0.18)), ember, Neon, Enum.PartType.Ball)
+	end
+	-- Hoa văn đồng cổ chạy đối xứng dọc sống kiếm.
+	for i = 1, 5 do
+		local yy = by + bl * (0.18 + i * 0.115)
+		add(Vector3.new(0.045, bw * 0.10, bw * 0.22), at(yy, -bw * 0.30) * CFrame.Angles(0, 0, math.rad(45)), gold, Metal)
+		add(Vector3.new(0.045, bw * 0.10, bw * 0.22), at(yy, -bw * 0.30) * CFrame.Angles(0, 0, math.rad(-45)), accent, Metal)
+	end
+
 	-- tấm chắn: khối giữa + 2 cánh cong vểnh lên + bi cuối cánh + ngọc
 	local gy = by - 0.15
 	add(Vector3.new(0.3, 0.3, bw * 0.75), at(gy), darkMetal, Metal)
@@ -16062,7 +16131,9 @@ local function swordParts(add, by, bl, bw, blade, accent, grip)
 		add(Vector3.new(0.22, 0.17, bw * 0.95), at(gy + 0.04, s * bw * 0.85) * CFrame.Angles(-s * tilt, 0, 0), gold, Metal)
 		add(Vector3.one * 0.2, at(gy + 0.04 + half * math.sin(tilt), s * (bw * 0.85 + half * math.cos(tilt))), accent, Neon, Enum.PartType.Ball)
 	end
-	add(Vector3.one * 0.3, at(gy), accent:Lerp(P.white, 0.3), Neon, Enum.PartType.Ball)
+	add(Vector3.one * 0.3, at(gy), dragon, Metal, Enum.PartType.Ball)
+	add(Vector3.one * 0.19, at(gy + 0.015), gold, Metal, Enum.PartType.Ball)
+	add(Vector3.one * 0.105, at(gy + 0.025), ember, Neon, Enum.PartType.Ball)
 	add(Vector3.new(0.18, 0.4, 0.4), at(gy - 0.22) * Z90, gold, Metal, Enum.PartType.Cylinder)
 
 	-- chuôi: lõi (chỉ Model cần) + các vòng quấn + đuôi kiếm + tua
@@ -16793,6 +16864,37 @@ local function crescent(root, o)
 	local baseCF = CFrame.fromMatrix(origin, l, f) -- trục Y của ảnh = hướng chém, bụng cung hướng về phía trước
 	local part = newPart({ Transparency = 1, Size = Vector3.new(W * 0.7, D * 0.7, 0.05), CFrame = baseCF })
 	local labels, grads = {}, {}
+	-- Cung chém 3D ba lớp: mép năng lượng, lõi trắng và viền hắc khí.
+	local slashBeams = {}
+	local function makeArc(radius, lift, width, color, transparency)
+		local nodes = {}
+		for i = 0, 12 do
+			local u = i / 12
+			local angle = -math.pi * 0.82 + math.pi * 1.64 * u
+			local pos = Vector3.new(math.sin(angle) * radius, math.cos(angle) * lift, -0.12 + math.sin(u * math.pi) * 0.25)
+			local a = Instance.new("Attachment")
+			a.Position = pos
+			a.Parent = part
+			nodes[#nodes + 1] = a
+		end
+		for i = 1, #nodes - 1 do
+			local b = Instance.new("Beam")
+			b.Attachment0, b.Attachment1 = nodes[i], nodes[i + 1]
+			b.Width0 = width * math.sin(math.pi * (i - 1) / 12) ^ 0.55
+			b.Width1 = width * math.sin(math.pi * i / 12) ^ 0.55
+			b.Color = ColorSequence.new(color)
+			b.Transparency = NumberSequence.new(transparency)
+			b.LightEmission = 1
+			b.LightInfluence = 0
+			b.FaceCamera = true
+			b.Segments = 3
+			b.Parent = part
+			slashBeams[#slashBeams + 1] = b
+		end
+	end
+	makeArc(W * 0.43, D * 0.43, o.size * 1.05, o.c1, 0.20)
+	makeArc(W * 0.39, D * 0.37, o.size * 0.42, P.white, 0.06)
+	makeArc(W * 0.48, D * 0.49, o.size * 0.18, P.blue, 0.38)
 	for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
 		local sg = Instance.new("SurfaceGui")
 		sg.Face = face
@@ -16829,8 +16931,11 @@ local function crescent(root, o)
 			part.Size = Vector3.new(W * s, D * s, 0.05)
 			local gx = -0.6 + 1.2 * smooth(a / 0.4)
 			for _, g in ipairs(grads) do g.Offset = Vector2.new(gx, 0) end
-			local fade = smooth((a - 0.45) / 0.55)
+			local fade = smooth((a - 0.38) / 0.62)
 			for _, lb in ipairs(labels) do lb.ImageTransparency = fade end
+			for _, beam in ipairs(slashBeams) do
+				beam.Transparency = NumberSequence.new(math.clamp(0.08 + fade * 0.92, 0, 1))
+			end
 		end)
 		part:Destroy()
 	end)
@@ -17032,7 +17137,7 @@ local function buildTool(cfg)
 			while os.clock() - t0 < step.busy and core.Parent do
 				local cf = core.CFrame
 				ghostBlade(cf:PointToWorldSpace(Vector3.new(0, L / 2 + 0.2, 0)), cf:PointToWorldSpace(Vector3.new(0, -L / 2 - 0.2, 0)), blade)
-				task.wait(lite() and 0.08 or 0.04)
+				task.wait(lite() and 0.14 or 0.06)
 			end
 		end)
 
@@ -17275,7 +17380,7 @@ local function playerAura(char, root, tpls)
 	bokeh.Speed = NumberRange.new(0.5, 2.5)
 	bokeh.SpreadAngle = Vector2.new(180, 180)
 	bokeh.Acceleration = Vector3.new(0, 1.5, 0)
-	bokeh.Rate = weak and 5 or 10
+	bokeh.Rate = weak and 7 or 14
 	bokeh.Parent = ap
 
 
@@ -17321,7 +17426,7 @@ local function playerAura(char, root, tpls)
 		a0.Parent, a1.Parent = part, part
 		local tr = Instance.new("Trail")
 		tr.Attachment0, tr.Attachment1 = a0, a1
-		tr.Lifetime = 0.55
+		tr.Lifetime = 0.72
 		tr.MinLength = 0.05
 		tr.FaceCamera = true
 		tr.LightEmission = 1
@@ -17790,7 +17895,7 @@ local function runSkill(target)
 	ctx.circles = circles
 
 	-- Đội hình kiếm: xoắn ốc hướng dương + sóng sin theo chiều cao
-	local N = lite() and 80 or CFG.COUNT
+	local N = lite() and 24 or CFG.COUNT
 	local formation = {}
 	for i = 1, N do
 		local a = i * 2.39996
