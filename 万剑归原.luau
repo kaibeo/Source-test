@@ -15241,6 +15241,21 @@ for _, n in ipairs({ "VanKiemCC", "VanKiemBloom", "VanKiemBlur", "VanKiemDOF", "
 end
 local env = (typeof(getgenv) == "function" and getgenv()) or _G
 if env.__VanKiemConn then pcall(function() env.__VanKiemConn:Disconnect() end) end
+-- Chạy lại script giữa lúc đang cutscene: gỡ camera scriptable + bật lại điều khiển, nếu không camera sẽ kẹt
+pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
+if env.__VanKiemCineOn then
+	env.__VanKiemCineOn = nil
+	pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
+	pcall(function()
+		local pm = player:FindFirstChild("PlayerScripts") and player.PlayerScripts:FindFirstChild("PlayerModule")
+		if pm then require(pm):GetControls():Enable() end
+	end)
+end
+-- CurrentCamera bị thay (respawn/một số game) thì không giữ tham chiếu cũ
+if env.__VanKiemCamConn then pcall(function() env.__VanKiemCamConn:Disconnect() end) end
+env.__VanKiemCamConn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+	if workspace.CurrentCamera then Camera = workspace.CurrentCamera end
+end)
 
 local LIGHT0 = { exp = Lighting.ExposureCompensation, bright = Lighting.Brightness }
 local rayParams = RaycastParams.new()
@@ -15305,11 +15320,20 @@ local function damp(rate, dt)
 	return 1 - math.exp(-rate * dt)
 end
 
+-- runId tăng khi skill lỗi (failCleanup) -> mọi luồng của lần cast cũ tự dừng thay vì chạy tiếp dưới nền
+local runId = 0
+local function checkRun(id)
+	if runId ~= id then error("VanKiem cancelled", 0) end
+end
+
 -- fn(a, dt, raw): a đã qua easing (nếu có), dt = thời gian giữa 2 frame
 local function animate(dur, fn, ease)
+	dur = math.max(dur, 0.01) -- tránh chia 0 -> NaN -> vòng lặp vô hạn
+	local id = runId
 	local t0 = os.clock()
 	local last = t0
 	while true do
+		checkRun(id)
 		local now = os.clock()
 		local raw = math.clamp((now - t0) / dur, 0, 1)
 		fn(ease and ease(raw) or raw, now - last, raw)
@@ -15322,6 +15346,7 @@ end
 -- "Nhấn" một thuộc tính: lên đỉnh rất nhanh (attack) rồi thả về (release), không snap 1 frame
 local function pulse(obj, peak, rest, attack, release, style)
 	local t1 = tw(obj, attack, peak, Enum.EasingStyle.Sine)
+	if not t1 then return end -- tw() trả nil khi tạo tween lỗi, tránh index nil
 	t1.Completed:Connect(function(state)
 		if state == Enum.PlaybackState.Completed then
 			tw(obj, release, rest, style or Enum.EasingStyle.Quad)
@@ -15338,8 +15363,10 @@ end)
 local function lite() return UserInputService.TouchEnabled or perf.fps < 42 end
 
 local function waitUntil(t)
+	local id = runId
 	local d = t - os.clock()
 	if d > 0 then task.wait(d) end
+	checkRun(id)
 end
 
 local function easeOutBack(x)
@@ -15834,6 +15861,7 @@ end
 
 -- Chuỗi tia (sét / nứt đất): 3 lớp (quầng mềm có texture, thân, lõi trắng), thu nhỏ dần
 local function chain(points, color, width, life, taper)
+	if #points < 2 then return end
 	taper = taper or 0.5
 	local holder = anchor(points[1])
 	local atts = {}
@@ -15872,6 +15900,7 @@ end
 
 local function lightning(a, b, color, thick, segs, noBranch)
 	local dir = b - a
+	if dir.Magnitude < 0.5 then return end -- 2 điểm trùng nhau -> .Unit ra NaN
 	local u = dir.Unit
 	local p1 = u:Cross(Vector3.yAxis)
 	if p1.Magnitude < 0.1 then p1 = Vector3.xAxis end
@@ -16915,6 +16944,7 @@ local function crescent(root, o)
 		sg.Brightness = 4
 		sg.Parent = part
 		local function layer(tex, col)
+			if not tex then return end -- slashCore ghi file lỗi -> Image = nil sẽ văng lỗi
 			local lb = Instance.new("ImageLabel")
 			lb.Size = UDim2.fromScale(1, 1)
 			lb.BackgroundTransparency = 1
@@ -16958,8 +16988,8 @@ end
 local function ghostBlade(posA, posB, color)
 	local p = newPart({ Transparency = 1, Size = Vector3.one * 0.1, CFrame = CFrame.new((posA + posB) / 2) })
 	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+	a0.Parent, a1.Parent = p, p -- phải có Parent trước thì WorldPosition mới đúng
 	a0.WorldPosition, a1.WorldPosition = posA, posB
-	a0.Parent, a1.Parent = p, p
 	local b = Instance.new("Beam")
 	b.Attachment0, b.Attachment1 = a0, a1
 	b.Width0, b.Width1 = 0.85, 0.05
@@ -17111,18 +17141,25 @@ local function buildTool(cfg)
 	local burstE = emitter(0)
 	burstE.Speed = NumberRange.new(8, 18)
 
+	-- Lưu giá trị gốc 1 lần. Trước đây đọc lại lúc equip: equip/unequip nhanh sẽ đọc phải giá trị đang tween dở -> kiếm mờ/tàng hình vĩnh viễn
+	local origT, origW = {}, {}
+	for _, p in ipairs(tool:GetChildren()) do
+		if p:IsA("BasePart") and p ~= handle then origT[p] = p.Transparency end
+	end
+	for _, b in ipairs(beams) do origW[b] = { b.Width0, b.Width1 } end
+
 	tool.Equipped:Connect(function()
-		for _, p in ipairs(tool:GetChildren()) do
-			if p:IsA("BasePart") and p ~= handle then
-				local o = p.Transparency
+		for p, o in pairs(origT) do
+			if p.Parent then
 				p.Transparency = 1
 				tw(p, 0.3, { Transparency = o })
 			end
 		end
-		for _, b in ipairs(beams) do
-			local w0, w1 = b.Width0, b.Width1
-			b.Width0, b.Width1 = 0, 0
-			tw(b, 0.4, { Width0 = w0, Width1 = w1 }, Enum.EasingStyle.Sine)
+		for b, w in pairs(origW) do
+			if b.Parent then
+				b.Width0, b.Width1 = 0, 0
+				tw(b, 0.4, { Width0 = w[1], Width1 = w[2] }, Enum.EasingStyle.Sine)
+			end
 		end
 		burstE:Emit(25)
 	end)
@@ -17163,6 +17200,8 @@ local function buildTool(cfg)
 		end)
 
 		if root then
+			-- bọc pcall: lỗi VFX không được làm kẹt busy=true (kiếm sẽ không chém được nữa)
+			local okFx, errFx = pcall(function()
 			crescent(root, { tilt = step.tilt, size = step.size * W ^ 0.4, dist = step.dist, life = step.life, c1 = blade })
 			burst(root.Position + root.CFrame.LookVector * 5, { count = 10, speed = 45, life = 0.35, size = 1.6, spread = 60, c1 = blade, grav = -20 })
 
@@ -17187,6 +17226,8 @@ local function buildTool(cfg)
 				shakeCamera(1.1, 0.25)
 				speedLines(0.2, blade)
 			end
+			end)
+			if not okFx then warn("VanKiem M1:", errFx) end
 		end
 
 		trailTok += 1
@@ -17701,6 +17742,7 @@ local TL = {
 -- v13: CUTSCENE ĐIỆN ẢNH (camera đạo diễn theo timeline, DOF, vignette, dolly zoom)
 ----------------------------------------------------------------
 local activeCine
+local activeSession -- { conn, aura } của lần cast đang chạy, để failCleanup dọn được
 local function startCinematic(T0, target, sky, hover, root, fx2, baseFov)
 	pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
 	local cam = Camera
@@ -17811,6 +17853,7 @@ local function startCinematic(T0, target, sky, hover, root, fx2, baseFov)
 	end
 
 	cam.CameraType = Enum.CameraType.Scriptable
+	env.__VanKiemCineOn = true
 	RunService:BindToRenderStep("VanKiemCine", Enum.RenderPriority.Camera.Value, function(dt)
 		local now = os.clock()
 		local t = now - T0
@@ -17877,6 +17920,7 @@ local function startCinematic(T0, target, sky, hover, root, fx2, baseFov)
 	function api.abort()
 		if aborted then return end
 		aborted = true
+		env.__VanKiemCineOn = nil
 		pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
 		cam.CameraType = (prevType == Enum.CameraType.Scriptable) and Enum.CameraType.Custom or prevType
 		cam.FieldOfView = baseFov
@@ -17927,7 +17971,13 @@ local function runSkill(target)
 
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local aura = (char and root) and playerAura(char, root, tpls) or nil
+	local myRun = runId
+	local aura
+	if char and root then
+		local okA, resA = pcall(playerAura, char, root, tpls)
+		if okA then aura = resA else warn("VanKiem aura:", resA) end
+	end
+	activeSession = { aura = aura }
 	pcall(function()
 		if root then
 			domeWave(root.Position, 46, P.cyan, 0.7, true)
@@ -17935,7 +17985,13 @@ local function runSkill(target)
 			screenRing(P.cyan, 0.7)
 		end
 	end)
-	local cine = startCinematic(T0, target, sky, sky + Vector3.new(0, 50, 0), root, fx2, baseFov)
+	local okCine, cine = pcall(startCinematic, T0, target, sky, sky + Vector3.new(0, 50, 0), root, fx2, baseFov)
+	if not okCine then
+		warn("VanKiem cinematic:", cine)
+		pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
+		pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
+		cine = { punch = function() end, stop = function() end, abort = function() end }
+	end
 	ctx.cine = cine
 	glow(sky, 320, P.white, 1.0, { streak = true, s0 = 0.1 })
 	shakeCamera(0.8, 0.22)
@@ -17992,6 +18048,8 @@ local function runSkill(target)
 		end
 	end)
 
+	activeSession.conn = conn
+
 	local function swordRun(i, f, appearAt, emergeAt, launchAt, x, z, k)
 		-- 1-10s: vòng nhỏ hiện dần
 		waitUntil(T0 + appearAt)
@@ -18025,6 +18083,7 @@ local function runSkill(target)
 		local tHold = os.clock()
 		local wob = CFrame.new()
 		while os.clock() < T0 + launchAt - 0.1 do
+			checkRun(myRun)
 			local t = os.clock() - T0
 			local amt = smooth((os.clock() - tHold) / 0.6)
 			wob = CFrame.Angles(math.sin(t * 2.3 + f.a) * 0.07 * amt, 0, math.sin(t * 1.9 + f.a * 2) * 0.07 * amt)
@@ -18099,14 +18158,14 @@ local function runSkill(target)
 		local launchAt = TL.launch0 + (r / N) * (TL.launch1 - TL.launch0)
 		task.spawn(function()
 			local ok, err = pcall(swordRun, i, f, appearAt, emergeAt, launchAt, x, z, rnd(3.5, 5))
-			if not ok then warn("VanKiem sword:", err) end
+			if not ok and runId == myRun then warn("VanKiem sword:", err) end
 		end)
 	end
 
 	-- 0-10s: sét lan trong pháp trận
 	task.spawn(function()
-		waitUntil(T0 + 2)
-		while os.clock() < T0 + TL.emerge0 do
+		if not pcall(waitUntil, T0 + 2) then return end
+		while os.clock() < T0 + TL.emerge0 and runId == myRun do
 			local a1, a2 = rnd(0, math.pi * 2), rnd(0, math.pi * 2)
 			local p1 = sky + Vector3.new(math.cos(a1) * rnd(40, 300), rnd(-6, 14), math.sin(a1) * rnd(40, 300))
 			local p2 = sky + Vector3.new(math.cos(a2) * rnd(40, 300), rnd(-6, 14), math.sin(a2) * rnd(40, 300))
@@ -18116,8 +18175,8 @@ local function runSkill(target)
 	end)
 	-- 15-25s: mưa sét khi kiếm lao xuống
 	task.spawn(function()
-		waitUntil(T0 + TL.launch0)
-		while os.clock() < T0 + TL.launch1 + 0.5 do
+		if not pcall(waitUntil, T0 + TL.launch0) then return end
+		while os.clock() < T0 + TL.launch1 + 0.5 and runId == myRun do
 			local a = rnd(0, math.pi * 2)
 			local top = sky + Vector3.new(math.cos(a) * rnd(80, 320), 0, math.sin(a) * rnd(80, 320))
 			local ba = rnd(0, math.pi * 2)
@@ -18130,6 +18189,7 @@ local function runSkill(target)
 	end)
 
 	-- 25-45s: đại kiếm
+	local giantRef = {}
 	task.spawn(function()
 		local ok, err = pcall(function()
 			waitUntil(T0 + TL.giant0)
@@ -18142,6 +18202,7 @@ local function runSkill(target)
 			local m = giantTpl:Clone()
 			m:PivotTo(CFrame.new(hover) * oD)
 			m.Parent = fxFolder
+			giantRef.m = m
 			m:ScaleTo(gk * 0.1)
 			pcall(function()
 				if TX.glow and m.PrimaryPart then
@@ -18240,9 +18301,9 @@ local function runSkill(target)
 				task.spawn(function()
 					waitUntil(T0 + TL.giant0 + 1.2 + j * 0.08)
 					local n = 0
-					while os.clock() < T0 + TL.pressure - 1.0 do
+					while os.clock() < T0 + TL.pressure - 1.0 and runId == myRun do
 						n += 1
-						task.spawn(absorbSword, e.pos, j + n)
+						task.spawn(function() pcall(absorbSword, e.pos, j + n) end)
 						task.wait(rnd(0.5, 0.7))
 					end
 				end)
@@ -18294,7 +18355,7 @@ local function runSkill(target)
 				end)
 				local tEnd = T0 + TL.lift
 				local lastRing = 0
-				while os.clock() < tEnd do
+				while os.clock() < tEnd and runId == myRun do
 					local p = (os.clock() - (T0 + TL.charge0)) / (TL.lift - TL.charge0)
 					local a = rnd(0, math.pi * 2)
 					local top = sky + Vector3.new(math.cos(a) * 340, 0, math.sin(a) * 340)
@@ -18310,7 +18371,8 @@ local function runSkill(target)
 			end)
 
 			-- vòng đời đại kiếm: lớn dần (25-33.5) -> uy áp -> quay tăng tốc (35-41)
-			animate(TL.lift - TL.giant0, function(a, dt)
+			-- bám đúng mốc timeline (setup phía trên tốn vài frame, nếu để dur cố định thì cú bổ trễ so với camera)
+			animate(math.max(T0 + TL.lift - os.clock(), 0.1), function(a, dt)
 				local t = os.clock() - T0
 				local sc, speed, amp = 1, 3.2, 1.5
 				if t < TL.pressure then
@@ -18357,7 +18419,10 @@ local function runSkill(target)
 			animate(TL.fin - TL.shrink - 0.1, function(a) m:ScaleTo(gk * (1 - a) + 0.1) end)
 			m:Destroy()
 		end)
-		if not ok then warn("VanKiem giant:", err) end
+		if not ok then
+			if giantRef.m then pcall(function() giantRef.m:Destroy() end) end
+			if runId == myRun then warn("VanKiem giant:", err) end
+		end
 	end)
 
 	-- Kết thúc
@@ -18374,6 +18439,11 @@ local function runSkill(target)
 	task.wait(0.7)
 	cc:Destroy()
 	bloom:Destroy()
+	-- dọn Model còn sót (kiếm/đại kiếm kẹt trên trời nếu luồng của nó bị lỗi giữa chừng)
+	for _, c in ipairs(fxFolder:GetChildren()) do
+		if c:IsA("Model") then c:Destroy() end
+	end
+	activeSession = nil
 end
 
 ----------------------------------------------------------------
@@ -18401,7 +18471,14 @@ local function getTargetPos()
 
 	if mouse then
 		local ok, hit = pcall(function() return mouse.Hit end)
-		if ok and hit then return hit.Position end
+		if ok and hit then
+			-- Trỏ lên trời/ngoài map: mouse.Hit ra điểm rất xa -> fallback trước mặt nhân vật
+			local okT, tgt = pcall(function() return mouse.Target end)
+			if root and ((okT and not tgt) or (hit.Position - root.Position).Magnitude > 700) then
+				return root.Position + root.CFrame.LookVector * 90
+			end
+			return hit.Position
+		end
 	end
 	if root then return root.Position + root.CFrame.LookVector * 90 end
 	return nil
@@ -18409,6 +18486,14 @@ end
 
 local function failCleanup(err, fov0)
 	warn("VanKiemUI error:", err)
+	runId += 1 -- báo mọi luồng của lần cast này dừng lại
+	local s = activeSession
+	activeSession = nil
+	if s then
+		if s.conn then pcall(function() s.conn:Disconnect() end) end
+		if s.aura then pcall(s.aura.close) end
+	end
+	pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
 	for _, n in ipairs({ "VanKiemCC", "VanKiemBloom", "VanKiemBlur", "VanKiemDOF", "VanKiemRays" }) do
 		local o = Lighting:FindFirstChild(n)
 		if o then o:Destroy() end
@@ -18458,17 +18543,21 @@ btn.Activated:Connect(function()
 	isCoolingDown = true
 	label.TextColor3 = Color3.fromRGB(150, 175, 200)
 	fill.Size = UDim2.fromScale(0, 1)
-	tw(fill, CFG.COOLDOWN, { Size = UDim2.fromScale(1, 1) }, Enum.EasingStyle.Linear)
+	local fillTween = tw(fill, CFG.COOLDOWN, { Size = UDim2.fromScale(1, 1) }, Enum.EasingStyle.Linear)
 
+	local failed = false
 	task.spawn(function()
 		local fov0 = Camera.FieldOfView
 		local ok, err = pcall(runSkill, pos)
-		if not ok then failCleanup(err, fov0) end
+		if not ok then
+			failed = true -- skill lỗi: không bắt chờ hết 50s hồi chiêu
+			failCleanup(err, fov0)
+		end
 	end)
 
 	local tEnd = os.clock() + CFG.COOLDOWN
 	local shown = -1
-	while os.clock() < tEnd do
+	while os.clock() < tEnd and not failed do
 		local s = math.ceil(tEnd - os.clock())
 		if s ~= shown then
 			shown = s
@@ -18477,6 +18566,7 @@ btn.Activated:Connect(function()
 		task.wait(0.1)
 	end
 
+	if fillTween then fillTween:Cancel() end
 	label.Text = "VẠN KIẾM QUY TÔNG"
 	label.TextColor3 = P.mint
 	fill.Size = UDim2.fromScale(0, 1)
