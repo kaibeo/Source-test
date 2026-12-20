@@ -1,4 +1,4 @@
---// v15: HẮC LONG CỔ KIẾM - tối ưu tải skill, giảm số kiếm đồng thời trên mobile, giảm GUI/particle.
+--// v16: FIX MOBILE CAST - raycast tâm màn hình, hiệu ứng báo cast tức thì, làm rõ Hắc Long trên Tool.
 --// v13: LÀM LẠI VFX ĐIỆN ẢNH - texture độ phân giải cao (glow/flare/star/ring 512, khói 1024, phù văn 1024), gỡ toàn bộ hiệu ứng nhựa cũ (ForceField/Neon/UIStroke), camera cutscene đạo diễn theo timeline, DOF + vignette + dolly zoom, aura & trận đồ mới.
 --// v12: AURA người chơi nâng cấp - ngọn khí bốc quanh thân, vỏ năng lượng thở nhịp, trận đồ quay dưới chân, dải sáng xoáy, vòng sáng dâng từ chân lên đầu, cột sáng + bùng nổ khi tăng uy áp.
 --// v11: VFX phong cách RPG - sóng cầu nổ, vòng sóng đứng, quả cầu tụ năng lượng, phun trào cột sáng, khung hình va chạm manga, hào quang đại kiếm, bùng nổ khi cast.
@@ -16103,7 +16103,7 @@ local function swordParts(add, by, bl, bw, blade, accent, grip)
 	end
 	for i, v in ipairs(pts) do
 		local t = (i - 1) / (#pts - 1)
-		local r = bw * (0.105 - 0.035 * t)
+		local r = bw * (0.15 - 0.045 * t)
 		add(Vector3.new(r * 1.15, math.max(0.12, bl * 0.105), r * 1.15), CFrame.new(v) * CFrame.Angles(0, 0, math.rad(18 * math.sin(t * 9))), dragon, Metal, Enum.PartType.Ball)
 		if i % 2 == 0 then add(Vector3.new(r * 1.3, 0.07, r * 1.3), CFrame.new(v + Vector3.new(-0.035, 0, 0.035)), scale, Metal, Enum.PartType.Ball) end
 	end
@@ -16112,8 +16112,8 @@ local function swordParts(add, by, bl, bw, blade, accent, grip)
 	add(Vector3.new(bw * 0.34, bw * 0.34, bw * 0.42), CFrame.new(head), dragon, Metal, Enum.PartType.Ball)
 	add(Vector3.new(bw * 0.22, bw * 0.17, bw * 0.25), CFrame.new(head + Vector3.new(0, bw * 0.13, bw * 0.20)), scale, Metal, Enum.PartType.Ball)
 	for _, side in ipairs({-1, 1}) do
-		add(Vector3.new(0.10, bw * 0.30, 0.10), CFrame.new(head + Vector3.new(0, bw * 0.20, side * bw * 0.19)) * CFrame.Angles(math.rad(-24), 0, math.rad(side * 24)), dragon, Metal, Enum.PartType.Ball)
-		add(Vector3.new(0.055, 0.055, 0.055), CFrame.new(head + Vector3.new(-0.09, bw * 0.04, side * bw * 0.18)), ember, Neon, Enum.PartType.Ball)
+		add(Vector3.new(0.13, bw * 0.38, 0.13), CFrame.new(head + Vector3.new(0, bw * 0.20, side * bw * 0.19)) * CFrame.Angles(math.rad(-24), 0, math.rad(side * 24)), dragon, Metal, Enum.PartType.Ball)
+		add(Vector3.new(0.075, 0.075, 0.075), CFrame.new(head + Vector3.new(-0.09, bw * 0.04, side * bw * 0.18)), ember, Neon, Enum.PartType.Ball)
 	end
 	-- Hoa văn đồng cổ chạy đối xứng dọc sống kiếm.
 	for i = 1, 5 do
@@ -17867,6 +17867,16 @@ local function runSkill(target)
 	local ctx = { cc = cc, bloom = bloom, fov = baseFov, blur = fx2.blur, exp0 = fx2.exp0, circles = {} }
 	rayParams.FilterDescendantsInstances = { fxFolder, player.Character }
 
+	-- Hiệu ứng báo cast tức thì; không để người chơi tưởng nút skill bị liệt khi máy dựng model.
+	local castRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if castRoot then
+		pcall(function()
+			glow(castRoot.Position, 28, P.white, 0.55, { streak = true })
+			shockRing(castRoot.Position + Vector3.new(0, 0.5, 0), 24, P.cyan, 0.45, 3)
+			burst(castRoot.Position, { count = lite() and 8 or 16, speed = 24, life = 0.4, size = 1.8, c0 = P.white, c1 = P.cyan })
+		end)
+	end
+
 	local tpls, giantTpl = getTemplates()
 
 	-- Ánh sáng / không khí
@@ -18332,14 +18342,30 @@ end
 -- KÍCH HOẠT
 ----------------------------------------------------------------
 local function getTargetPos()
-	if mouse and mouse.Hit then
-		return mouse.Hit.Position
-	end
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	if root then
-		return root.Position + root.CFrame.LookVector * 30
+
+	-- Điện thoại: ray từ giữa màn hình, không phụ thuộc Mouse.Hit (có lúc trả về vị trí cũ).
+	if UserInputService.TouchEnabled then
+		local cam = workspace.CurrentCamera
+		if cam then
+			local vp = cam.ViewportSize
+			local ray = cam:ViewportPointToRay(vp.X * 0.5, vp.Y * 0.5)
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { char, fxFolder }
+			params.IgnoreWater = true
+			local hit = workspace:Raycast(ray.Origin, ray.Direction * 900, params)
+			if hit then return hit.Position end
+			if root then return root.Position + root.CFrame.LookVector * 90 end
+		end
 	end
+
+	if mouse then
+		local ok, hit = pcall(function() return mouse.Hit end)
+		if ok and hit then return hit.Position end
+	end
+	if root then return root.Position + root.CFrame.LookVector * 90 end
 	return nil
 end
 
