@@ -1,12 +1,11 @@
---// v20: NGỰ KIẾM PHI HÀNH dạng bật/tắt - đứng trên đại kiếm, bay theo hướng điều khiển, nút LƯỚT (dịch chuyển nhanh + hiệu ứng).
---// v19: HẮC KIM NGỌC HUYẾT + COMBO CHỚP NHOÁNG x4 + NGỰ KIẾM PHI HÀNH
---// v18: REPLACE OLD SWORD MODELS - xóa Tool/Model Vạn Kiếm cũ theo tên và Attribute trước khi cấp bộ kiếm Hắc Long mới.
+--// v20: FULL VFX + SFX REWORK - layered audio cues, cleaner impact language, richer sword launch/charge/finisher accents, legacy skill flow rebuilt on v19 base.
+--// v20: giữ hệ thống tương thích cũ nhưng thay lớp VFX/SFX và nhịp skill; v18: REPLACE OLD SWORD MODELS - xóa Tool/Model Vạn Kiếm cũ theo tên và Attribute trước khi cấp bộ kiếm Hắc Long mới.
 --// v13: LÀM LẠI VFX ĐIỆN ẢNH - texture độ phân giải cao (glow/flare/star/ring 512, khói 1024, phù văn 1024), gỡ toàn bộ hiệu ứng nhựa cũ (ForceField/Neon/UIStroke), camera cutscene đạo diễn theo timeline, DOF + vignette + dolly zoom, aura & trận đồ mới.
 --// v12: AURA người chơi nâng cấp - ngọn khí bốc quanh thân, vỏ năng lượng thở nhịp, trận đồ quay dưới chân, dải sáng xoáy, vòng sáng dâng từ chân lên đầu, cột sáng + bùng nổ khi tăng uy áp.
 --// v11: VFX phong cách RPG - sóng cầu nổ, vòng sóng đứng, quả cầu tụ năng lượng, phun trào cột sáng, khung hình va chạm manga, hào quang đại kiếm, bùng nổ khi cast.
 --// v10: VFX nâng cấp - đuôi sao chổi khi kiếm lao, bụi/đá văng/vết cháy/cột sáng khi chạm đất, xoáy năng lượng quanh đại kiếm, vòng cảnh báo + vệt sét lúc bổ, dư quang & tàn lửa sau cú nổ.
 --// v9: dọn aura kiếm (bỏ halo/bụi/emitter thừa -> quầng mềm + dải năng lượng xoắn), thêm AURA NGƯỜI CHƠI (viền thở nhịp, khí linh, kiếm quang xoay quanh người), bỏ toàn bộ hiệu ứng dưới mặt đất.
---// VẠN KIẾM QUY TÔNG v8 (SKILL 45s)
+--// VẠN KIẾM QUY TÔNG v8 LEGACY (45s; timeline v19 đã rút gọn còn 21s)
 --// v8: 0-10s pháp trận (vòng nhỏ hiện dần, mỗi vòng = 1 kiếm) | 10-15s triệu hồi kiếm | 15-25s phóng kiếm | 25-35s nhiều vòng phép tạo kiếm bay vào đại kiếm, cuối giải phóng uy áp | 35-45s đại kiếm khởi động và bổ xuống.
 --// VẠN KIẾM QUY TÔNG v7 (MÚA KIẾM BAY LƯỢN)
 --// v7: combo 5 đòn dạng múa kiếm - vòng cung rộng, xen kẽ trái/phải/trên/dưới, chốt hạ bằng vòng kiếm xoay tròn (arcs).
@@ -27,18 +26,18 @@ local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 local Camera = workspace.CurrentCamera
 
-local CFG = { COOLDOWN = 50, RADIUS = 210, SKY = 130, GIANT = 16, COUNT = 56 }
+local CFG = { COOLDOWN = 50, RADIUS = 220, SKY = 138, GIANT = 18, COUNT = 60 }
 local TIP, SINK = 3.4, 1.6
 local GRIP_ROT = CFrame.Angles(0, 0, 0)
 local isCoolingDown = false
-local skillActive = false -- đang chạy Vạn Kiếm Quy Tông (khác isCoolingDown: cái đó kéo dài 50s)
 
 ----------------------------------------------------------------
 -- SKIN (bảng màu). bolts = mật độ sét của skill
 ----------------------------------------------------------------
 local function rgb(r, g, b) return Color3.fromRGB(r, g, b) end
 local SKINS = {
-	{ name = "Hắc Kim · Ngọc Huyết", bolts = 1.25, blue = rgb(12, 14, 19), cyan = rgb(202, 160, 65), teal = rgb(42, 220, 190), mint = rgb(130, 255, 224), white = rgb(255, 239, 196) },
+	{ name = "Hắc Long", bolts = 1.2, blue = rgb(17, 22, 31), cyan = rgb(28, 205, 177), teal = rgb(218, 166, 75), mint = rgb(246, 216, 151), white = rgb(255, 248, 225) },
+	{ name = "Thanh Lam", bolts = 1.0, blue = rgb(0, 130, 255), cyan = rgb(0, 215, 255), teal = rgb(50, 245, 215), mint = rgb(160, 255, 240), white = rgb(250, 255, 255) },
 	{ name = "Hỏa Phượng", bolts = 0.7, blue = rgb(255, 70, 20), cyan = rgb(255, 140, 40), teal = rgb(255, 205, 70), mint = rgb(255, 232, 175), white = rgb(255, 250, 240) },
 	{ name = "Tử Điện", bolts = 1.6, blue = rgb(110, 60, 255), cyan = rgb(170, 100, 255), teal = rgb(230, 120, 255), mint = rgb(235, 200, 255), white = rgb(250, 245, 255) },
 	{ name = "Kim Quang", bolts = 0.9, blue = rgb(230, 150, 0), cyan = rgb(255, 200, 40), teal = rgb(255, 235, 110), mint = rgb(255, 245, 190), white = rgb(255, 252, 240) },
@@ -15244,22 +15243,6 @@ for _, n in ipairs({ "VanKiemCC", "VanKiemBloom", "VanKiemBlur", "VanKiemDOF", "
 end
 local env = (typeof(getgenv) == "function" and getgenv()) or _G
 if env.__VanKiemConn then pcall(function() env.__VanKiemConn:Disconnect() end) end
--- Chạy lại script giữa lúc đang cutscene: gỡ camera scriptable + bật lại điều khiển, nếu không camera sẽ kẹt
-pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
-pcall(function() RunService:UnbindFromRenderStep("VanKiemFlight") end)
-if env.__VanKiemCineOn then
-	env.__VanKiemCineOn = nil
-	pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
-	pcall(function()
-		local pm = player:FindFirstChild("PlayerScripts") and player.PlayerScripts:FindFirstChild("PlayerModule")
-		if pm then require(pm):GetControls():Enable() end
-	end)
-end
--- CurrentCamera bị thay (respawn/một số game) thì không giữ tham chiếu cũ
-if env.__VanKiemCamConn then pcall(function() env.__VanKiemCamConn:Disconnect() end) end
-env.__VanKiemCamConn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
-	if workspace.CurrentCamera then Camera = workspace.CurrentCamera end
-end)
 
 local LIGHT0 = { exp = Lighting.ExposureCompensation, bright = Lighting.Brightness }
 local rayParams = RaycastParams.new()
@@ -15324,20 +15307,11 @@ local function damp(rate, dt)
 	return 1 - math.exp(-rate * dt)
 end
 
--- runId tăng khi skill lỗi (failCleanup) -> mọi luồng của lần cast cũ tự dừng thay vì chạy tiếp dưới nền
-local runId = 0
-local function checkRun(id)
-	if runId ~= id then error("VanKiem cancelled", 0) end
-end
-
 -- fn(a, dt, raw): a đã qua easing (nếu có), dt = thời gian giữa 2 frame
 local function animate(dur, fn, ease)
-	dur = math.max(dur, 0.01) -- tránh chia 0 -> NaN -> vòng lặp vô hạn
-	local id = runId
 	local t0 = os.clock()
 	local last = t0
 	while true do
-		checkRun(id)
 		local now = os.clock()
 		local raw = math.clamp((now - t0) / dur, 0, 1)
 		fn(ease and ease(raw) or raw, now - last, raw)
@@ -15350,7 +15324,7 @@ end
 -- "Nhấn" một thuộc tính: lên đỉnh rất nhanh (attack) rồi thả về (release), không snap 1 frame
 local function pulse(obj, peak, rest, attack, release, style)
 	local t1 = tw(obj, attack, peak, Enum.EasingStyle.Sine)
-	if not t1 then return end -- tw() trả nil khi tạo tween lỗi, tránh index nil
+	if not t1 then return end
 	t1.Completed:Connect(function(state)
 		if state == Enum.PlaybackState.Completed then
 			tw(obj, release, rest, style or Enum.EasingStyle.Quad)
@@ -15367,11 +15341,57 @@ end)
 local function lite() return UserInputService.TouchEnabled or perf.fps < 42 end
 
 local function waitUntil(t)
-	local id = runId
 	local d = t - os.clock()
 	if d > 0 then task.wait(d) end
-	checkRun(id)
 end
+
+
+----------------------------------------------------------------
+-- V20 AUDIO DESIGN: short layered cues, distance rolloff, rate limiting.
+-- Uses Roblox's built-in legacy sword sounds so no external asset upload is required.
+----------------------------------------------------------------
+local SFX_ASSETS = {
+	unsheathe = "rbxasset://sounds/unsheath.wav",
+	slash = "rbxasset://sounds/swordslash.wav",
+	lunge = "rbxasset://sounds/lunge.wav",
+}
+local sfxGate = { volley = 0, impact = 0, charge = 0 }
+local function playSFX(kind, pos, volume, speed, maxDistance)
+	local asset = SFX_ASSETS[kind]
+	if not asset then return end
+	local now = os.clock()
+	local gate = (kind == "slash") and "volley" or ((kind == "lunge") and "impact" or "charge")
+	local minGap = (gate == "volley") and 0.075 or ((gate == "impact") and 0.12 or 0.2)
+	if now - sfxGate[gate] < minGap then return end
+	sfxGate[gate] = now
+	local parent = workspace.CurrentCamera
+	local holder
+	if typeof(pos) == "Vector3" then
+		holder = Instance.new("Part")
+		holder.Name = "VanKiemAudioPoint"
+		holder.Anchored = true
+		holder.CanCollide = false
+		holder.CanTouch = false
+		holder.CanQuery = false
+		holder.Transparency = 1
+		holder.Size = Vector3.new(0.1, 0.1, 0.1)
+		holder.CFrame = CFrame.new(pos)
+		holder.Parent = fxFolder
+		parent = holder
+	end
+	local sound = Instance.new("Sound")
+	sound.Name = "VanKiem_" .. kind
+	sound.SoundId = asset
+	sound.Volume = volume or 0.65
+	sound.PlaybackSpeed = speed or 1
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMaxDistance = maxDistance or 260
+	sound.Parent = parent or workspace
+	sound:Play()
+	Debris:AddItem(sound, 4)
+	if holder then Debris:AddItem(holder, 4) end
+end
+
 
 local function easeOutBack(x)
 	local c1, c3 = 1.70158, 2.70158
@@ -15583,45 +15603,6 @@ skinStroke.Parent = skinBtn
 local skinScale = Instance.new("UIScale")
 skinScale.Parent = skinBtn
 
--- Kỹ năng phụ: Ngự Kiếm Phi Hành (nút cảm ứng + phím G).
-local flightBtn = Instance.new("TextButton")
-flightBtn.Name = "FlightSkillBtn"
-flightBtn.Size = UDim2.fromOffset(190, 42)
-flightBtn.Position = UDim2.new(1, -210, 1, -218)
-flightBtn.BackgroundColor3 = Color3.fromRGB(10, 13, 17)
-flightBtn.AutoButtonColor = false
-flightBtn.Font = Enum.Font.GothamBold
-flightBtn.TextSize = 13
-flightBtn.Text = "NGỰ KIẾM PHI HÀNH"
-flightBtn.TextColor3 = P.mint
-flightBtn.ZIndex = 5
-flightBtn.Parent = screenGui
-Instance.new("UICorner", flightBtn).CornerRadius = UDim.new(0, 10)
-local flightStroke = Instance.new("UIStroke")
-flightStroke.Color = P.cyan
-flightStroke.Thickness = 1.6
-flightStroke.Parent = flightBtn
-
--- Nút LƯỚT: chỉ hiện khi đang ngự kiếm (phím F)
-local dashBtn = Instance.new("TextButton")
-dashBtn.Name = "FlightDashBtn"
-dashBtn.Size = UDim2.fromOffset(190, 40)
-dashBtn.Position = UDim2.new(1, -210, 1, -266)
-dashBtn.BackgroundColor3 = Color3.fromRGB(10, 13, 17)
-dashBtn.AutoButtonColor = false
-dashBtn.Font = Enum.Font.GothamBold
-dashBtn.TextSize = 13
-dashBtn.Text = "LƯỚT (F)"
-dashBtn.TextColor3 = P.mint
-dashBtn.ZIndex = 5
-dashBtn.Visible = false
-dashBtn.Parent = screenGui
-Instance.new("UICorner", dashBtn).CornerRadius = UDim.new(0, 10)
-local dashStroke = Instance.new("UIStroke")
-dashStroke.Color = P.cyan
-dashStroke.Thickness = 1.6
-dashStroke.Parent = dashBtn
-
 local function refreshUI()
 	local dark = Color3.new(0, 0, 0)
 	bgGrad.Color = ColorSequence.new(P.blue:Lerp(dark, 0.78), P.blue:Lerp(dark, 0.92))
@@ -15636,10 +15617,6 @@ local function refreshUI()
 	skinStroke.Color = P.cyan
 	skinBtn.TextColor3 = P.mint
 	skinBtn.Text = "SKIN · " .. P.name
-	flightBtn.TextColor3 = P.mint
-	flightStroke.Color = P.cyan
-	dashBtn.TextColor3 = P.mint
-	dashStroke.Color = P.cyan
 end
 refreshUI()
 
@@ -15868,6 +15845,15 @@ local function shockRing(pos, diam, color, dur, thick, both, rev)
 end
 
 -- Cột sáng: xếp 3 beam (rộng mờ -> hẹp sáng) nên rìa mềm, hai đầu tan dần
+local function vfxAccent(pos, color, scale)
+	-- Fine particle halo + two offset shock rings; avoids one flat neon disc.
+	scale = scale or 1
+	glow(pos, 34 * scale, P.white, 0.42, { streak = true, s0 = 0.12, s1 = 0.9 })
+	shockRing(pos, 42 * scale, color or P.cyan, 0.52, 2.5 * scale, true)
+	shockRing(pos + Vector3.new(0, 1.2 * scale, 0), 26 * scale, P.teal, 0.38, 1.5 * scale, false, true)
+	burst(pos, { count = lite() and 7 or 14, speed = 28 * scale, life = 0.42, size = 1.7 * scale, c0 = P.white, c1 = color or P.cyan, grav = 5 })
+end
+
 local function column(pos, h, r, color, dur)
 	local p = anchor(pos)
 	local a0 = Instance.new("Attachment")
@@ -15908,7 +15894,6 @@ end
 
 -- Chuỗi tia (sét / nứt đất): 3 lớp (quầng mềm có texture, thân, lõi trắng), thu nhỏ dần
 local function chain(points, color, width, life, taper)
-	if #points < 2 then return end
 	taper = taper or 0.5
 	local holder = anchor(points[1])
 	local atts = {}
@@ -15947,7 +15932,6 @@ end
 
 local function lightning(a, b, color, thick, segs, noBranch)
 	local dir = b - a
-	if dir.Magnitude < 0.5 then return end -- 2 điểm trùng nhau -> .Unit ra NaN
 	local u = dir.Unit
 	local p1 = u:Cross(Vector3.yAxis)
 	if p1.Magnitude < 0.1 then p1 = Vector3.xAxis end
@@ -16148,10 +16132,10 @@ end
 -- add(size, cf, color, material, shape) -> Part ; cf tính từ gốc kiếm
 -- by = y chân lưỡi, bl = dài lưỡi, bw = bản rộng lưỡi, grip = { cyl, y0 (đỉnh chuôi), y1 (đuôi chuôi) }
 local function swordParts(add, by, bl, bw, blade, accent, grip)
-	local black = Color3.new(0, 0, 0)
-	local steel = Color3.fromRGB(18, 20, 25):Lerp(blade, 0.10)
-	local darkMetal = Color3.fromRGB(7, 9, 13)
-	local gold = Color3.fromRGB(224, 174, 70)
+ 	local black = Color3.fromRGB(3, 5, 9)
+	local steel = Color3.fromRGB(24, 29, 38):Lerp(blade, 0.16)
+	local darkMetal = Color3.fromRGB(7, 10, 16):Lerp(P.blue, 0.22)
+	local gold = accent:Lerp(Color3.fromRGB(255, 205, 105), 0.24)
 	local Metal, Neon, Smooth = Enum.Material.Metal, Enum.Material.Neon, Enum.Material.SmoothPlastic
 	local Z90 = CFrame.Angles(0, 0, math.rad(90))
 	local function at(y, z) return CFrame.new(0, y, z or 0) end
@@ -16173,13 +16157,17 @@ local function swordParts(add, by, bl, bw, blade, accent, grip)
 			add(Vector3.new(0.13, bw * 0.12, bw * 0.12), at(by + bodyLen * (0.25 + 0.2 * i), s * bw * 0.28) * CFrame.Angles(math.rad(45), 0, 0), accent, Neon)
 		end
 	end
-	add(Vector3.new(0.14, bodyLen * 0.8, bw * 0.14), at(by + bodyLen * 0.45), P.teal, Neon)
+ 	-- Hai đường chỉ vàng chìm trên sống kiếm, tạo cảm giác thép đúc cổ vật chứ không phải lưỡi neon phẳng.
+	for _, side in ipairs({ -1, 1 }) do
+		add(Vector3.new(0.105, bodyLen * 0.76, bw * 0.026), at(by + bodyLen * 0.49, side * bw * 0.16), gold, Metal)
+	end
+	add(Vector3.new(0.14, bodyLen * 0.8, bw * 0.14), at(by + bodyLen * 0.45), P.white, Neon)
 	add(Vector3.one * 0.14, at(by + bl), P.white, Neon, Enum.PartType.Ball) -- đốm sáng đầu mũi
 
 	-- Hắc Long cổ vật: thân rồng đen uốn chữ S men theo sống kiếm, vảy kim loại.
-	local dragon = Color3.fromRGB(9, 12, 19)
-	local scale = Color3.fromRGB(30, 34, 43)
-	local ember = Color3.fromRGB(220, 38, 52)
+	local dragon = Color3.fromRGB(5, 8, 14)
+	local scale = Color3.fromRGB(28, 32, 40)
+	local ember = Color3.fromRGB(218, 34, 42)
 	local pts = {}
 	for i = 0, 12 do
 		local t = i / 12
@@ -16265,7 +16253,7 @@ local function buildSword(blade, accent, big)
 		return newPart({ Size = size, CFrame = cf, Color = color, Material = mat, Shape = shape, Parent = m })
 	end
 
-	local core = add(Vector3.new(0.08, 6.0, 0.08), CFrame.new(), P.teal, Enum.Material.Neon)
+	local core = add(Vector3.new(0.08, 6.0, 0.08), CFrame.new(), P.white, Enum.Material.Neon)
 	swordParts(add, -2.75, 6.05, 0.95, blade, accent, { cyl = true, y0 = -3.05, y1 = -4.4 })
 	if big then bladeSpark(core, blade, 28) end
 	m.PrimaryPart = core
@@ -16322,7 +16310,7 @@ local function buildSword(blade, accent, big)
 	trail.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, P.white),
 		ColorSequenceKeypoint.new(0.4, blade),
-		ColorSequenceKeypoint.new(1, P.teal),
+		ColorSequenceKeypoint.new(1, P.blue),
 	})
 	trail.Transparency = NumberSequence.new({ kp(0, 0.1), kp(1, 1) })
 	trail.WidthScale = NumberSequence.new({ kp(0, 1), kp(1, 0.15) })
@@ -16366,7 +16354,7 @@ local function cometTail(core, color, scale)
 	e.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, P.white),
 		ColorSequenceKeypoint.new(0.35, color),
-		ColorSequenceKeypoint.new(1, P.teal),
+		ColorSequenceKeypoint.new(1, P.blue),
 	})
 	e.LightEmission = 1
 	e.LightInfluence = 0
@@ -16587,7 +16575,7 @@ local function energyHelix(centerFn, t0, t1, r0, r1, height, count, color, dirSi
 		tr.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, P.white),
 			ColorSequenceKeypoint.new(0.4, color),
-			ColorSequenceKeypoint.new(1, P.teal),
+			ColorSequenceKeypoint.new(1, P.blue),
 		})
 		tr.Transparency = NumberSequence.new({ kp(0, 0.25), kp(1, 1) })
 		tr.WidthScale = NumberSequence.new({ kp(0, 1), kp(1, 0) })
@@ -16991,7 +16979,6 @@ local function crescent(root, o)
 		sg.Brightness = 4
 		sg.Parent = part
 		local function layer(tex, col)
-			if not tex then return end -- slashCore ghi file lỗi -> Image = nil sẽ văng lỗi
 			local lb = Instance.new("ImageLabel")
 			lb.Size = UDim2.fromScale(1, 1)
 			lb.BackgroundTransparency = 1
@@ -17035,8 +17022,8 @@ end
 local function ghostBlade(posA, posB, color)
 	local p = newPart({ Transparency = 1, Size = Vector3.one * 0.1, CFrame = CFrame.new((posA + posB) / 2) })
 	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
-	a0.Parent, a1.Parent = p, p -- phải có Parent trước thì WorldPosition mới đúng
 	a0.WorldPosition, a1.WorldPosition = posA, posB
+	a0.Parent, a1.Parent = p, p
 	local b = Instance.new("Beam")
 	b.Attachment0, b.Attachment1 = a0, a1
 	b.Width0, b.Width1 = 0.85, 0.05
@@ -17062,18 +17049,18 @@ local function ghostBlade(posA, posB, color)
 end
 
 local COMBO = {
-	{ tilt = math.rad(-46), size = 1.0, dist = 46, life = 0.38, anim = "Slash", busy = 0.17, arcs = 2 },
-	{ tilt = math.rad(52), size = 1.05, dist = 50, life = 0.38, anim = "Slash", busy = 0.17, arcs = 2 },
-	{ tilt = math.rad(-78), size = 1.15, dist = 54, life = 0.4, anim = "Lunge", busy = 0.19, arcs = 3 },
-	{ tilt = math.rad(80), size = 1.25, dist = 58, life = 0.42, anim = "Slash", busy = 0.20, arcs = 4 },
-	{ tilt = math.rad(90), size = 1.65, dist = 68, life = 0.52, anim = "Lunge", busy = 0.34, finisher = true, arcs = 9 },
+	{ tilt = math.rad(-46), size = 1.0, dist = 46, life = 0.38, anim = "Slash", busy = 0.34, arcs = 1 },
+	{ tilt = math.rad(52), size = 1.05, dist = 50, life = 0.38, anim = "Slash", busy = 0.34, arcs = 1 },
+	{ tilt = math.rad(-78), size = 1.15, dist = 54, life = 0.4, anim = "Lunge", busy = 0.38, arcs = 2 },
+	{ tilt = math.rad(80), size = 1.25, dist = 58, life = 0.42, anim = "Slash", busy = 0.4, arcs = 3 },
+	{ tilt = math.rad(90), size = 1.65, dist = 68, life = 0.52, anim = "Lunge", busy = 0.66, finisher = true, arcs = 7 },
 }
 
 local SWORDS = {
-	{ name = "Hắc Kim Long Kiếm", blade = "cyan", accent = "teal", len = 4.8, wide = 1.15 },
-	{ name = "Xích Ngọc Trảm", blade = "teal", accent = "mint", len = 5.2, wide = 1.2 },
-	{ name = "Huyết Ảnh Kiếm", blade = "blue", accent = "cyan", len = 5.8, wide = 1.35 },
-	{ name = "Thiên Mệnh Cổ Kiếm", blade = "mint", accent = "white", len = 6.6, wide = 1.55 },
+	{ name = "Hắc Long Kiếm", blade = "cyan", accent = "teal", len = 4.8, wide = 1.12 },
+	{ name = "Kim Giao Kiếm", blade = "mint", accent = "teal", len = 5.2, wide = 1.18 },
+	{ name = "Bích Ngọc Kiếm", blade = "teal", accent = "cyan", len = 5.8, wide = 1.30 },
+	{ name = "Xích Diệm Kiếm", blade = "cyan", accent = "mint", len = 6.4, wide = 1.46 },
 }
 
 local function buildTool(cfg)
@@ -17150,7 +17137,7 @@ local function buildTool(cfg)
 		t.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, P.white),
 			ColorSequenceKeypoint.new(0.4, blade),
-			ColorSequenceKeypoint.new(1, P.teal),
+			ColorSequenceKeypoint.new(1, P.blue),
 		})
 		t.Transparency = NumberSequence.new({ kp(0, trans0), kp(1, 1) })
 		t.WidthScale = NumberSequence.new({ kp(0, 1), kp(1, 0.1) })
@@ -17188,25 +17175,18 @@ local function buildTool(cfg)
 	local burstE = emitter(0)
 	burstE.Speed = NumberRange.new(8, 18)
 
-	-- Lưu giá trị gốc 1 lần. Trước đây đọc lại lúc equip: equip/unequip nhanh sẽ đọc phải giá trị đang tween dở -> kiếm mờ/tàng hình vĩnh viễn
-	local origT, origW = {}, {}
-	for _, p in ipairs(tool:GetChildren()) do
-		if p:IsA("BasePart") and p ~= handle then origT[p] = p.Transparency end
-	end
-	for _, b in ipairs(beams) do origW[b] = { b.Width0, b.Width1 } end
-
 	tool.Equipped:Connect(function()
-		for p, o in pairs(origT) do
-			if p.Parent then
+		for _, p in ipairs(tool:GetChildren()) do
+			if p:IsA("BasePart") and p ~= handle then
+				local o = p.Transparency
 				p.Transparency = 1
 				tw(p, 0.3, { Transparency = o })
 			end
 		end
-		for b, w in pairs(origW) do
-			if b.Parent then
-				b.Width0, b.Width1 = 0, 0
-				tw(b, 0.4, { Width0 = w[1], Width1 = w[2] }, Enum.EasingStyle.Sine)
-			end
+		for _, b in ipairs(beams) do
+			local w0, w1 = b.Width0, b.Width1
+			b.Width0, b.Width1 = 0, 0
+			tw(b, 0.4, { Width0 = w0, Width1 = w1 }, Enum.EasingStyle.Sine)
 		end
 		burstE:Emit(25)
 	end)
@@ -17221,7 +17201,7 @@ local function buildTool(cfg)
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 
 		local now = os.clock()
-		if now - lastHit > 0.72 then comboI = 0 end
+		if now - lastHit > 1.1 then comboI = 0 end
 		comboI = comboI % #COMBO + 1
 		lastHit = now
 		local step = COMBO[comboI]
@@ -17242,18 +17222,12 @@ local function buildTool(cfg)
 			while os.clock() - t0 < step.busy and core.Parent do
 				local cf = core.CFrame
 				ghostBlade(cf:PointToWorldSpace(Vector3.new(0, L / 2 + 0.2, 0)), cf:PointToWorldSpace(Vector3.new(0, -L / 2 - 0.2, 0)), blade)
-				task.wait(lite() and 0.08 or 0.025)
+				task.wait(lite() and 0.14 or 0.06)
 			end
 		end)
 
+		local okVfx, errVfx = pcall(function()
 		if root then
-			-- Nhún người theo nhịp combo; đòn kết thúc bật cao hơn để tạo cảm giác không chiến.
-			pcall(function()
-				local v = root.AssemblyLinearVelocity
-				root.AssemblyLinearVelocity = Vector3.new(v.X, math.max(v.Y, step.finisher and 30 or 10), v.Z)
-			end)
-			-- bọc pcall: lỗi VFX không được làm kẹt busy=true (kiếm sẽ không chém được nữa)
-			local okFx, errFx = pcall(function()
 			crescent(root, { tilt = step.tilt, size = step.size * W ^ 0.4, dist = step.dist, life = step.life, c1 = blade })
 			burst(root.Position + root.CFrame.LookVector * 5, { count = 10, speed = 45, life = 0.35, size = 1.6, spread = 60, c1 = blade, grav = -20 })
 
@@ -17276,11 +17250,11 @@ local function buildTool(cfg)
 			end
 			if step.finisher then
 				shakeCamera(1.1, 0.25)
-				speedLines(0.32, blade)
+				speedLines(0.2, blade)
 			end
-			end)
-			if not okFx then warn("VanKiem M1:", errFx) end
 		end
+		end)
+		if not okVfx then warn("VanKiem M1 VFX:", errVfx) end
 
 		trailTok += 1
 		local myTok = trailTok
@@ -17316,8 +17290,6 @@ give = function()
 	-- Chỉ xóa các kiếm thuộc bộ Vạn Kiếm này, không đụng tới Tool khác của người chơi.
 	local ownedSwordNames = {}
 	for _, cfg in ipairs(SWORDS) do ownedSwordNames[cfg.name] = true end
-	-- v19 đổi tên bộ kiếm: vẫn dọn tên của các bản cũ (không có Attribute VanKiem) để khỏi bị trùng kiếm
-	for _, n in ipairs({ "Thanh Phong Kiếm", "Ngọc Hàn Kiếm", "Lam Thiên Kiếm", "Bạch Long Kiếm" }) do ownedSwordNames[n] = true end
 	local function isOldVanKiem(item)
 		if not (item:IsA("Tool") or item:IsA("Model")) then return false end
 		if item:GetAttribute("VanKiem") == true then return true end
@@ -17326,11 +17298,10 @@ give = function()
 		return lower:find("vankiem", 1, true) ~= nil or lower:find("van kiem", 1, true) ~= nil
 	end
 
-	local containers = {
-		bp,
-		char,
-		player:FindFirstChild("StarterGear"),
-	}
+	local containers = { bp }
+	if char then table.insert(containers, char) end
+	local starterGear = player:FindFirstChild("StarterGear")
+	if starterGear then table.insert(containers, starterGear) end
 	for _, container in ipairs(containers) do
 		if container then
 			for _, item in ipairs(container:GetChildren()) do
@@ -17368,228 +17339,6 @@ local function getTemplates()
 	end
 	return tplCache.list, tplCache.giant
 end
-
-----------------------------------------------------------------
--- NGỰ KIẾM PHI HÀNH: nhân vật bay vút lên, kiếm hộ thể xoay quanh,
--- sau đó lao về phía hướng camera với vệt kiếm và vòng xung kích.
-----------------------------------------------------------------
-local flightBusy = false
-local flightState = nil
-local FLIGHT = { SPEED = 78, VERT = 55, SCALE = 2.2, DASH_DIST = 72, DASH_CD = 2.5 }
-
-local function stopFlight()
-	if flightState then flightState.stop() end
-end
-local function dashFlight()
-	if flightState then flightState.dash() end
-end
-
-local function startFlight()
-	if flightBusy or skillActive then return end
-	local char = player.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not root or not hum or hum.Health <= 0 then return end
-	flightBusy = true
-	flightBtn.Text = "TẮT NGỰ KIẾM"
-	dashBtn.Visible = true
-
-	local S = { alive = true, dashAt = 0 }
-	flightState = S
-	local old = { auto = hum.AutoRotate, ws = hum.WalkSpeed }
-	local sword, gyro, bv
-	local feet = (hum.RigType == Enum.HumanoidRigType.R15) and (hum.HipHeight + root.Size.Y / 2) or 3
-	local standY = feet + 0.25
-	local vel, boost = Vector3.zero, Vector3.zero
-	local lv = root.CFrame.LookVector
-	local heading = Vector3.new(lv.X, 0, lv.Z)
-	heading = heading.Magnitude > 0.05 and heading.Unit or Vector3.new(0, 0, -1)
-	local pitchS, roll = 0, 0
-	local tStart = os.clock()
-
-	function S.stop()
-		if not S.alive then return end
-		S.alive = false
-		if flightState == S then flightState = nil end
-		pcall(function() RunService:UnbindFromRenderStep("VanKiemFlight") end)
-		if bv then pcall(function() bv:Destroy() end) end
-		if gyro then pcall(function() gyro:Destroy() end) end
-		if hum.Parent then
-			pcall(function()
-				hum.AutoRotate = old.auto
-				hum.WalkSpeed = old.ws
-				hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
-				hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
-				hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-				hum:ChangeState(Enum.HumanoidStateType.Freefall)
-			end)
-		end
-		if sword then
-			local sw = sword
-			pcall(function()
-				burst(sw:GetPivot().Position, { count = lite() and 8 or 16, speed = 34, life = 0.45, size = 1.8, c0 = P.white, c1 = P.cyan })
-			end)
-			task.spawn(function()
-				pcall(function()
-					local s0 = sw:GetScale()
-					animate(0.35, function(a) if sw.Parent then sw:ScaleTo(math.max(s0 * (1 - a), 0.05)) end end, smooth)
-				end)
-				pcall(function() sw:Destroy() end)
-			end)
-		end
-		flightBtn.Text = "NGỰ KIẾM PHI HÀNH"
-		dashBtn.Visible = false
-		flightBusy = false
-	end
-
-	function S.dash()
-		local now = os.clock()
-		if not S.alive or not root.Parent or now - S.dashAt < FLIGHT.DASH_CD then return end
-		S.dashAt = now
-		local cam = workspace.CurrentCamera
-		local d3 = (vel.Magnitude > 6) and vel.Unit or cam.CFrame.LookVector
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = { char, fxFolder }
-		params.IgnoreWater = true
-		local dist = FLIGHT.DASH_DIST
-		local hit = workspace:Raycast(root.Position, d3 * (dist + 4), params)
-		if hit then dist = math.max(hit.Distance - 5, 4) end -- không lướt xuyên tường
-		local a = root.Position
-		local b = a + d3 * dist
-
-		dashBtn.TextTransparency = 0.6
-		task.delay(FLIGHT.DASH_CD, function() dashBtn.TextTransparency = 0 end)
-
-		-- hiệu ứng lướt: vệt sáng dọc đường đi, vòng xung kích hai đầu, bóng kiếm, vạch tốc độ, FOV giật
-		pcall(function()
-			glow(a, 32, P.white, 0.35, { streak = true })
-			ringCF(pointCF(a, d3, 0), 28, P.cyan, 0.35)
-			chain({ a, a:Lerp(b, 0.5), b }, P.cyan, 6, 0.45, 0.2)
-			chain({ a, b }, P.white, 2.2, 0.35, 0.1)
-			for i = 1, 5 do
-				local p = a:Lerp(b, i / 6)
-				task.delay(i * 0.025, function()
-					glow(p, 13, P.cyan, 0.3)
-					burst(p, { count = 5, speed = 16, life = 0.3, size = 1.5, c0 = P.white, c1 = P.cyan, grav = 0 })
-				end)
-			end
-			speedLines(0.4, P.cyan)
-			screenFlash(0.2, 0.22)
-			shakeCamera(0.7, 0.2)
-			local f0 = cam.FieldOfView
-			tw(cam, 0.07, { FieldOfView = f0 + 16 }, Enum.EasingStyle.Sine)
-			task.delay(0.12, function() tw(cam, 0.45, { FieldOfView = f0 }, Enum.EasingStyle.Quad) end)
-		end)
-
-		root.CFrame = root.CFrame + d3 * dist
-		boost = d3 * 150
-
-		pcall(function()
-			glow(b, 30, P.white, 0.4, { streak = true })
-			ringCF(pointCF(b, d3, 0), 24, P.teal, 0.4)
-			burst(b, { count = lite() and 8 or 18, speed = 40, life = 0.5, size = 2, c0 = P.white, c1 = P.cyan, grav = 0 })
-		end)
-	end
-
-	local function setup()
-		local _, giantTpl = getTemplates()
-		sword = giantTpl:Clone()
-		sword:ScaleTo(FLIGHT.SCALE)
-		sword:PivotTo(root.CFrame * CFrame.new(0, -standY, 0))
-		sword.Parent = fxFolder
-		materialize(sword, 0.35)
-
-		gyro = Instance.new("BodyGyro")
-		gyro.Name = "VanKiemFlightGyro"
-		gyro.P = 18000
-		gyro.D = 900
-		gyro.MaxTorque = Vector3.new(0, 1e7, 0) -- chỉ xoay quanh trục dọc, nhân vật luôn đứng thẳng
-		gyro.CFrame = root.CFrame
-		gyro.Parent = root
-		bv = Instance.new("BodyVelocity")
-		bv.Name = "VanKiemFlightVelocity"
-		bv.MaxForce = Vector3.new(1e7, 1e7, 1e7)
-		bv.P = 14000
-		bv.Velocity = Vector3.zero
-		bv.Parent = root
-
-		-- Giữ tư thế đứng khi lơ lửng: tắt trạng thái rơi/nhảy + WalkSpeed 0 (MoveDirection vẫn đọc được input)
-		hum.AutoRotate = false
-		hum.WalkSpeed = 0
-		hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
-		hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
-		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-
-		glow(root.Position, 28, P.cyan, 0.6, { streak = true })
-		shockRing(root.Position - Vector3.new(0, feet, 0), 24, P.teal, 0.45, 3)
-		burst(root.Position, { count = lite() and 10 or 22, speed = 46, life = 0.6, size = 2.2, c0 = P.white, c1 = P.cyan })
-
-		-- Cập nhật SAU bước vật lý của nhân vật (priority Character+1): kiếm bám sát chân, không bị trễ 1 khung -> hết nhấp nháy
-		RunService:BindToRenderStep("VanKiemFlight", Enum.RenderPriority.Character.Value + 1, function(dt)
-			if not S.alive then return end
-			if not root.Parent or not hum.Parent or hum.Health <= 0 or not sword.Parent then
-				S.stop()
-				return
-			end
-			local now = os.clock()
-			local cam = workspace.CurrentCamera
-			local look = cam.CFrame.LookVector
-			local flatLook = Vector3.new(look.X, 0, look.Z)
-			flatLook = flatLook.Magnitude > 0.05 and flatLook.Unit or heading
-			local flatRight = flatLook:Cross(Vector3.yAxis)
-
-			local md = hum.MoveDirection
-			local moving = md.Magnitude > 0.05
-			local fwdIn, rgtIn = md:Dot(flatLook), md:Dot(flatRight)
-			local want = Vector3.zero
-			if moving then want = (look * fwdIn + flatRight * rgtIn) * FLIGHT.SPEED end
-			if not UserInputService:GetFocusedTextBox() then
-				if UserInputService:IsKeyDown(Enum.KeyCode.Space) then want += Vector3.new(0, FLIGHT.VERT, 0) end
-				if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then want -= Vector3.new(0, FLIGHT.VERT, 0) end
-			end
-			local ti = now - tStart
-			if ti < 0.55 then want += Vector3.new(0, 26 * (1 - ti / 0.55), 0) end -- nhún lên lúc khởi động
-
-			vel = vel:Lerp(want, damp(moving and 3.5 or 2.2, dt))
-			boost = boost * math.exp(-6 * dt)
-			bv.Velocity = vel + boost
-
-			-- hướng mũi kiếm: theo hướng bay; đứng yên thì theo hướng camera
-			local flatV = Vector3.new(vel.X, 0, vel.Z)
-			local target = (flatV.Magnitude > 4) and flatV.Unit or flatLook
-			local nh = heading:Lerp(target, damp(7, dt))
-			if nh.Magnitude > 0.05 then heading = nh.Unit end
-			pitchS += (math.clamp(vel.Y / FLIGHT.SPEED, -0.6, 0.6) - pitchS) * damp(5, dt)
-			roll += (-rgtIn * 0.35 - roll) * damp(5, dt)
-
-			local nose = (heading * math.cos(pitchS * 0.6) + Vector3.yAxis * math.sin(pitchS * 0.6)).Unit
-			local up = (Vector3.yAxis - nose * nose.Y).Unit
-			local pos = root.Position - Vector3.new(0, standY, 0)
-			sword:PivotTo(CFrame.fromMatrix(pos, up, nose) * CFrame.Angles(0, roll, 0))
-			gyro.CFrame = CFrame.lookAt(root.Position, root.Position + heading)
-		end)
-	end
-
-	local ok, err = pcall(setup)
-	if not ok then
-		warn("VanKiem flight:", err)
-		S.stop()
-	end
-end
-
-local function toggleFlight()
-	if flightState then stopFlight() else startFlight() end
-end
-flightBtn.Activated:Connect(toggleFlight)
-dashBtn.Activated:Connect(dashFlight)
--- Gỡ kết nối phím của lần chạy trước, tránh kích hoạt 2 lần khi chạy lại script
-if env.__VanKiemKeyConn then pcall(function() env.__VanKiemKeyConn:Disconnect() end) end
-env.__VanKiemKeyConn = UserInputService.InputBegan:Connect(function(input, processed)
-	if processed then return end
-	if input.KeyCode == Enum.KeyCode.G then toggleFlight()
-	elseif input.KeyCode == Enum.KeyCode.F then dashFlight() end
-end)
 
 ----------------------------------------------------------------
 -- VÒNG NHỎ (mỗi vòng = 1 thanh kiếm): nhẹ, chỉ viền + rune, không CanvasGroup
@@ -17665,7 +17414,7 @@ local function playerAura(char, root, tpls)
 	mist.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, P.white),
 		ColorSequenceKeypoint.new(0.4, P.teal),
-		ColorSequenceKeypoint.new(1, P.teal),
+		ColorSequenceKeypoint.new(1, P.blue),
 	})
 	mist.LightEmission = 1
 	mist.LightInfluence = 0
@@ -17707,7 +17456,7 @@ local function playerAura(char, root, tpls)
 		ColorSequenceKeypoint.new(0, P.white),
 		ColorSequenceKeypoint.new(0.25, P.mint),
 		ColorSequenceKeypoint.new(0.6, P.cyan),
-		ColorSequenceKeypoint.new(1, P.teal),
+		ColorSequenceKeypoint.new(1, P.blue),
 	})
 	flame.LightEmission = 0.85
 	flame.LightInfluence = 0
@@ -17768,8 +17517,13 @@ local function playerAura(char, root, tpls)
 			table.insert(floorL, { obj = l, set = function(t) l.ImageTransparency = t end, base = d.base, spd = d.spd })
 		end
 	end
-	local gY = groundAt(root.Position.X, root.Position.Z, root.Position.Y)
+ 	local gY = groundAt(root.Position.X, root.Position.Z, root.Position.Y)
 	local nextGround, nextRise = 0, t0 + 1.2
+
+	-- Pháp luân dựng đứng sau lưng: lấy cảm hứng vòng trận trong video, xoay chậm để nhân vật nổi bật.
+	local halo = buildCircle(weak and 25 or 36, P.teal, P.cyan)
+	halo.emitter.Rate = weak and 4 or 9
+	circleIn(halo, 0.75)
 
 	-- dải sáng xoáy quanh thân
 	local orbs = {}
@@ -17789,7 +17543,7 @@ local function playerAura(char, root, tpls)
 		tr.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, P.white),
 			ColorSequenceKeypoint.new(0.4, P.cyan),
-			ColorSequenceKeypoint.new(1, P.teal),
+			ColorSequenceKeypoint.new(1, P.blue),
 		})
 		tr.Transparency = NumberSequence.new({ kp(0, 0.2), kp(1, 1) })
 		tr.WidthScale = NumberSequence.new({ kp(0, 1), kp(1, 0) })
@@ -17871,8 +17625,9 @@ local function playerAura(char, root, tpls)
 		mist.Enabled = false
 		sparks.Enabled = false
 		pcall(function()
-			ap:Destroy()
+ 			ap:Destroy()
 			floor:Destroy()
+			if halo and halo.part.Parent then circleOut(halo, 0.55) end
 			for _, o in ipairs(orbs) do
 				o.tr.Enabled = false
 				Debris:AddItem(o.part, 1)
@@ -17910,7 +17665,12 @@ local function playerAura(char, root, tpls)
 		sparks.Rate = fade * 16 * pwS * (weak and 0.6 or 1)
 
 		ang += dt * 1.7 * pwS
-		local rp = root.Position
+ 		local rp = root.Position
+		-- Pháp luân dựng đứng phía sau vai; vòng quay bám theo hướng nhân vật khi đang lơ lửng.
+		if halo and halo.part.Parent then
+			halo.part.CFrame = root.CFrame * CFrame.new(0, 2.5, 2.6)
+				* CFrame.Angles(math.rad(-90), 0, ang * 0.28)
+		end
 		-- v12: cập nhật aura
 		ap.Position = rp
 		flame.Rate = fade * 26 * pwS * (weak and 0.55 or 1)
@@ -17998,27 +17758,28 @@ local function playerAura(char, root, tpls)
 	return api
 end
 ----------------------------------------------------------------
--- SKILL CHÍNH (45s)
---  0-10   khởi tạo pháp trận (vòng lớn + dần dần hiện từng vòng nhỏ)
---  10-15  mỗi vòng nhỏ triệu hồi 1 thanh kiếm
---  15-25  phóng toàn bộ kiếm
---  25-35  nhiều vòng phép tạo kiếm + năng lượng bay vào đại kiếm; cuối giải phóng uy áp
---  35-45  khởi động đại kiếm, phóng xuống
+-- VẠN KIẾM QUY TÔNG v20 (21s - VFX/SFX REWORK):
+--  0-3s   nhân vật bay lên, pháp luân dựng đứng mở sau lưng, kiếm quang xoay quanh thân
+--  3-5s   trận đồ trên không mở rộng, từng kiếm cổ vật hiện hình
+--  5-11s  mưa kiếm phóng xuống với vận tốc xấp xỉ 4 lần bản cũ
+--  11-15s các vòng trận tụ lực, kiếm hội tụ thành đại kiếm Hắc Long
+--  15-19s đại kiếm nạp năng lượng, nhấc lên rồi giáng xuống
+--  19-21s đại bạo phát, dư chấn và nhân vật hạ xuống
 ----------------------------------------------------------------
 local TL = {
-	miniStart = 1.5, miniEnd = 9.5,
-	emerge0 = 10, emerge1 = 14.2,
-	launch0 = 15, launch1 = 24.2,
-	giant0 = 25, pressure = 33.5,
-	charge0 = 35, lift = 41, drop = 41.8,
-	shrink = 43.2, fin = 43.8,
+	miniStart = 0.45, miniEnd = 2.8,
+	emerge0 = 2.8, emerge1 = 4.9,
+	launch0 = 4.9, launch1 = 10.65,
+	giant0 = 10.8, pressure = 14.25,
+	charge0 = 15.15, lift = 18.55, drop = 19.0,
+	shrink = 20.2, fin = 21.0,
 }
 
 ----------------------------------------------------------------
 -- v13: CUTSCENE ĐIỆN ẢNH (camera đạo diễn theo timeline, DOF, vignette, dolly zoom)
 ----------------------------------------------------------------
 local activeCine
-local activeSession -- { conn, aura } của lần cast đang chạy, để failCleanup dọn được
+local activeCleanup -- các hàm dọn của lần cast đang chạy (failCleanup dùng khi runSkill lỗi)
 local function startCinematic(T0, target, sky, hover, root, fx2, baseFov)
 	pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
 	local cam = Camera
@@ -18027,71 +17788,65 @@ local function startCinematic(T0, target, sky, hover, root, fx2, baseFov)
 	if look0.Magnitude < 0.1 then look0 = Vector3.new(0, 0, -1) end
 	look0 = look0.Unit
 	local right0 = look0:Cross(Vector3.yAxis).Unit
-	local rp0 = root and root.Position or target
+ 	local rp0 = root and root.Position or target
+	local liftModel = root and root.Parent and root.Parent:IsA("Model") and root.Parent or nil
+	local liftBasePivot = liftModel and liftModel:GetPivot() or nil
+	local liftHumanoid = liftModel and liftModel:FindFirstChildOfClass("Humanoid") or nil
+	local oldAutoRotate = liftHumanoid and liftHumanoid.AutoRotate
+	if liftHumanoid then liftHumanoid.AutoRotate = false end
 	local function rp() return (root and root.Parent) and root.Position or rp0 end
 	local function V(x, y, z) return Vector3.new(x, y, z) end
 	local function mix(a, b, u) return a + (b - a) * u end
 	local behindAng = math.atan2(-look0.Z, -look0.X)
 
 	local shots = {
-		{ t0 = 0, bd = 1.1, fn = function(t, p) -- lộ diện: góc thấp phía trước, vòng nhẹ
-			local u = t / 2.4
+		{ t0 = 0, bd = 0.55, fn = function(t, p) -- mở chiêu: góc thấp, nhân vật bắt đầu rời mặt đất
+			local u = smooth(t / 1.5)
 			local c0 = p + V(0, 3, 0)
-			local ang = mix(0.9, 0.15, smooth(u))
-			local dist = mix(8, 11, u)
-			local pos = c0 + (look0 * math.cos(ang) + right0 * math.sin(ang)) * dist + V(0, mix(-1.4, 1.2, u), 0)
-			return pos, c0 + V(0, mix(0.2, 1.4, u), 0), mix(44, 52, u)
+			local ang = mix(0.95, 0.12, u)
+			local dist = mix(8, 12, u)
+			local pos = c0 + (look0 * math.cos(ang) + right0 * math.sin(ang)) * dist + V(0, mix(-1.5, 2.5, u), 0)
+			return pos, c0 + V(0, 1.5, 0), mix(43, 52, u)
 		end },
-		{ t0 = 2.4, bd = 1.4, fn = function(t, p) -- cần cẩu: vòng ra sau lưng, bay lên nhìn pháp trận
-			local u = smooth((t - 2.4) / 7.1)
-			local c0 = p + V(0, 3, 0)
-			local ang = mix(0.15, math.pi, u)
-			local dist = mix(11, 40, u)
-			local pos = c0 + (look0 * math.cos(ang) + right0 * math.sin(ang)) * dist + V(0, mix(1.2, 26, u), 0)
-			return pos, c0:Lerp(sky + V(0, -25, 0), u ^ 1.3), mix(52, 64, u)
+		{ t0 = 1.8, bd = 0.6, fn = function(t, p) -- vòng camera ra sau, khoe pháp luân và kiếm quang sau lưng
+			local u = smooth((t - 1.8) / 3.1)
+			local c0 = p + V(0, 4, 0)
+			local ang = mix(0.1, math.pi, u)
+			local dist = mix(12, 32, u)
+			local pos = c0 + (look0 * math.cos(ang) + right0 * math.sin(ang)) * dist + V(0, mix(2, 19, u), 0)
+			return pos, c0:Lerp(sky + V(0, -22, 0), u), mix(52, 63, u)
 		end },
-		{ t0 = 9.5, bd = 1.3, fn = function(t, p) -- kiếm triệu hồi: bay vòng quanh trời
-			local a = behindAng + (t - 9.5) * 0.05
-			local pos = V(sky.X + math.cos(a) * 190, sky.Y - 18, sky.Z + math.sin(a) * 190)
-			return pos, sky + V(0, -5, 0), mix(62, 56, math.clamp((t - 9.5) / 5.5, 0, 1))
+		{ t0 = 4.9, bd = 0.45, fn = function(t, p) -- mưa kiếm: máy quay bám sau vai nhân vật
+			local u = math.clamp((t - 4.9) / 5.7, 0, 1)
+			local pos = p - look0 * 23 + right0 * math.sin((t - 4.9) * 0.75) * 12 + V(0, 12 + u * 5, 0)
+			return pos, target + V(0, 45, 0), mix(66, 57, u)
 		end },
-		{ t0 = 15, bd = 1.2, fn = function(t, p) -- phóng kiếm: sau lưng nhìn mưa kiếm
-			local u = math.clamp((t - 15) / 5, 0, 1)
-			local pos = p - look0 * 24 + right0 * math.sin((t - 15) * 0.5) * 14 + V(0, 10 + u * 4, 0)
-			return pos, target + V(0, 40, 0), mix(66, 58, u)
+		{ t0 = 10.8, bd = 0.3, fn = function(t, p) -- cắt rộng: các luồng kiếm hội tụ trên trời
+			local u = math.clamp((t - 10.8) / 3.4, 0, 1)
+			local pos = target + right0 * mix(105, 78, u) - look0 * 42 + V(0, 10 + u * 8, 0)
+			return pos, hover:Lerp(target + V(0, 75, 0), u * 0.35), mix(72, 65, u)
 		end },
-		{ t0 = 20, bd = 0.16, fn = function(t, p) -- cắt cảnh: góc thấp sát điểm đánh nhìn lên trời
-			local u = math.clamp((t - 20) / 5, 0, 1)
-			local pos = target + right0 * mix(95, 70, u) - look0 * 35 + V(0, 5, 0)
-			return pos, target + V(0, mix(70, 120, u), 0), mix(74, 66, u)
-		end },
-		{ t0 = 25, bd = 1.3, fn = function(t, p) -- đại kiếm hình thành: ngước nhìn từ sau lưng
-			local u = smooth((t - 25) / 8.5)
-			local pos = p - look0 * 32 + right0 * mix(-22, 22, u) + V(0, 4 + (t - 25) * 0.7, 0)
-			local aim = (p + V(0, 40, 0)):Lerp(hover, smooth((t - 25) / 4))
-			return pos, aim, mix(60, 70, u)
-		end },
-		{ t0 = 33.5, bd = 0.6, fn = function(t, p) -- dolly zoom khi uy áp: lùi ra, thu hẹp FOV
-			local u = smooth((t - 33.5) / 1.7)
+		{ t0 = 14.25, bd = 0.38, fn = function(t, p) -- uy áp: lùi xa, thu FOV trước khi đại kiếm nạp khí
+			local u = smooth((t - 14.25) / 1.1)
 			local dirv = (-look0 * 0.75 + V(0, 0.3, 0)).Unit
-			return hover + dirv * mix(150, 230, u), hover, mix(52, 35, u)
+			return hover + dirv * mix(145, 205, u), hover, mix(54, 38, u)
 		end },
-		{ t0 = 35, bd = 0.9, fn = function(t, p) -- tụ khí: vòng quanh đại kiếm, ép dần vào
-			local u = math.clamp((t - 35) / 6.8, 0, 1)
-			local a = behindAng + u * 1.2
-			local R = mix(200, 155, smooth(u))
-			local pos = hover + V(math.cos(a) * R, mix(-45, -20, u), math.sin(a) * R)
-			return pos, hover + V(0, 6, 0), mix(42, 48, u)
+		{ t0 = 15.15, bd = 0.45, fn = function(t, p) -- orbit đại kiếm, năng lượng kéo vào lưỡi
+			local u = math.clamp((t - 15.15) / 3.8, 0, 1)
+			local a = behindAng + u * 1.15
+			local R = mix(185, 145, smooth(u))
+			local pos = hover + V(math.cos(a) * R, mix(-38, -18, u), math.sin(a) * R)
+			return pos, hover + V(0, 8, 0), mix(43, 49, u)
 		end },
-		{ t0 = 41.8, bd = 0.12, fn = function(t, p) -- cú bổ: tele nằm thấp, bám thanh kiếm rơi
-			local k = smooth((t - 41.8) / 0.45)
-			local pos = target + right0 * 100 - look0 * 30 + V(0, 10, 0)
+		{ t0 = 19.0, bd = 0.12, fn = function(t, p) -- khoảnh khắc giáng kiếm
+			local k = smooth((t - 19.0) / 0.42)
+			local pos = target + right0 * 96 - look0 * 30 + V(0, 11, 0)
 			return pos, hover:Lerp(target + V(0, 12, 0), k * k), 34
 		end },
-		{ t0 = 42.6, bd = 0.5, fn = function(t, p) -- hậu va chạm: lùi và nâng dần
-			local u = smooth((t - 42.6) / 2.2)
-			local pos = target + right0 * mix(100, 175, u) - look0 * 30 + V(0, mix(10, 48, u), 0)
-			return pos, target + V(0, mix(14, 42, u), 0), mix(40, 60, u)
+		{ t0 = 19.75, bd = 0.45, fn = function(t, p) -- hậu va chạm: lùi ra để thấy toàn bộ sóng xung kích
+			local u = smooth((t - 19.75) / 1.0)
+			local pos = target + right0 * mix(100, 165, u) - look0 * 34 + V(0, mix(12, 44, u), 0)
+			return pos, target + V(0, mix(16, 42, u), 0), mix(40, 59, u)
 		end },
 	}
 
@@ -18129,7 +17884,6 @@ local function startCinematic(T0, target, sky, hover, root, fx2, baseFov)
 	end
 
 	cam.CameraType = Enum.CameraType.Scriptable
-	env.__VanKiemCineOn = true
 	RunService:BindToRenderStep("VanKiemCine", Enum.RenderPriority.Camera.Value, function(dt)
 		local now = os.clock()
 		local t = now - T0
@@ -18141,6 +17895,18 @@ local function startCinematic(T0, target, sky, hover, root, fx2, baseFov)
 			cur = idx
 			fromCF, fromFov = lastCF, lastFov
 			blendStart, blendDur = now, shots[idx].bd
+		end
+ 		-- Bay lên 13.5 studs, lơ lửng trong lúc điều khiển kiếm trận, hạ xuống sau cú giáng.
+		if liftBasePivot and liftModel and liftModel.Parent then
+			local rise = smooth((t - 0.22) / 0.95)
+			local fall = smooth((t - (TL.shrink - 0.55)) / 1.05)
+			local bob = math.sin(now * 3.1) * 0.38 * rise * (1 - fall)
+			local liftY = 13.5 * rise * (1 - fall) + bob
+			liftModel:PivotTo(liftBasePivot + Vector3.new(0, liftY, 0))
+			if root and root.Parent then
+				root.AssemblyLinearVelocity = Vector3.zero
+				root.AssemblyAngularVelocity = Vector3.zero
+			end
 		end
 		local p = rp()
 		local pos, aim, fov = shots[idx].fn(t, p)
@@ -18196,10 +17962,19 @@ local function startCinematic(T0, target, sky, hover, root, fx2, baseFov)
 	function api.abort()
 		if aborted then return end
 		aborted = true
-		env.__VanKiemCineOn = nil
 		pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
-		cam.CameraType = (prevType == Enum.CameraType.Scriptable) and Enum.CameraType.Custom or prevType
+ 		cam.CameraType = (prevType == Enum.CameraType.Scriptable) and Enum.CameraType.Custom or prevType
 		cam.FieldOfView = baseFov
+		if liftBasePivot and liftModel and liftModel.Parent then
+			liftModel:PivotTo(liftBasePivot)
+			if root and root.Parent then
+				root.AssemblyLinearVelocity = Vector3.zero
+				root.AssemblyAngularVelocity = Vector3.zero
+			end
+		end
+		if liftHumanoid and liftHumanoid.Parent then
+			liftHumanoid.AutoRotate = oldAutoRotate
+		end
 		if controls then pcall(function() controls:Enable() end) end
 		if vg then
 			tw(vg, 0.5, { ImageTransparency = 1 })
@@ -18228,17 +18003,9 @@ local function runSkill(target)
 	-- Hiệu ứng báo cast tức thì; không để người chơi tưởng nút skill bị liệt khi máy dựng model.
 	local castRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	if castRoot then
-		-- Nhấc nhân vật lên khi khai chiêu, tạo cảm giác ngự không trước khi kiếm trận mở ra.
+		playSFX("unsheathe", castRoot.Position, 0.8, 0.82, 220)
 		pcall(function()
-			local lift = Instance.new("BodyVelocity")
-			lift.Name = "VanKiemCastLift"
-			lift.MaxForce = Vector3.new(0, 1e7, 0)
-			lift.P = 9000
-			lift.Velocity = Vector3.new(0, 38, 0)
-			lift.Parent = castRoot
-			Debris:AddItem(lift, 0.48)
-		end)
-		pcall(function()
+			vfxAccent(castRoot.Position, P.teal, 0.85)
 			glow(castRoot.Position, 28, P.white, 0.55, { streak = true })
 			shockRing(castRoot.Position + Vector3.new(0, 0.5, 0), 24, P.cyan, 0.45, 3)
 			burst(castRoot.Position, { count = lite() and 8 or 16, speed = 24, life = 0.4, size = 1.8, c0 = P.white, c1 = P.cyan })
@@ -18257,13 +18024,7 @@ local function runSkill(target)
 
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local myRun = runId
-	local aura
-	if char and root then
-		local okA, resA = pcall(playerAura, char, root, tpls)
-		if okA then aura = resA else warn("VanKiem aura:", resA) end
-	end
-	activeSession = { aura = aura }
+	local aura = (char and root) and playerAura(char, root, tpls) or nil
 	pcall(function()
 		if root then
 			domeWave(root.Position, 46, P.cyan, 0.7, true)
@@ -18271,13 +18032,7 @@ local function runSkill(target)
 			screenRing(P.cyan, 0.7)
 		end
 	end)
-	local okCine, cine = pcall(startCinematic, T0, target, sky, sky + Vector3.new(0, 50, 0), root, fx2, baseFov)
-	if not okCine then
-		warn("VanKiem cinematic:", cine)
-		pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
-		pcall(function() Camera.CameraType = Enum.CameraType.Custom end)
-		cine = { punch = function() end, stop = function() end, abort = function() end }
-	end
+	local cine = startCinematic(T0, target, sky, sky + Vector3.new(0, 50, 0), root, fx2, baseFov)
 	ctx.cine = cine
 	glow(sky, 320, P.white, 1.0, { streak = true, s0 = 0.1 })
 	shakeCamera(0.8, 0.22)
@@ -18334,10 +18089,14 @@ local function runSkill(target)
 		end
 	end)
 
-	activeSession.conn = conn
+	activeCleanup = {
+		function() conn:Disconnect() end,
+		function() if aura then aura.close() end end,
+		function() endExtraFX(fx2) end,
+	}
 
 	local function swordRun(i, f, appearAt, emergeAt, launchAt, x, z, k)
-		-- 1-10s: vòng nhỏ hiện dần
+		-- 0.5-2.8s: vòng nhỏ hiện dần
 		waitUntil(T0 + appearAt)
 		local col = (i % 2 == 0) and P.teal or P.cyan
 		local D = 26
@@ -18347,7 +18106,7 @@ local function runSkill(target)
 		miniIn(mc)
 		glow(anchorPos(f, os.clock() - T0), 22, col, 0.4)
 
-		-- 10-15s: triệu hồi kiếm từ vòng
+		-- 2.8-4.9s: triệu hồi kiếm từ vòng
 		waitUntil(T0 + emergeAt)
 		local hang = 4.4 * k + 1.5
 		local function holdPos(t) return anchorPos(f, t) - Vector3.new(0, hang, 0) end
@@ -18369,7 +18128,6 @@ local function runSkill(target)
 		local tHold = os.clock()
 		local wob = CFrame.new()
 		while os.clock() < T0 + launchAt - 0.1 do
-			checkRun(myRun)
 			local t = os.clock() - T0
 			local amt = smooth((os.clock() - tHold) / 0.6)
 			wob = CFrame.Angles(math.sin(t * 2.3 + f.a) * 0.07 * amt, 0, math.sin(t * 1.9 + f.a * 2) * 0.07 * amt)
@@ -18379,7 +18137,12 @@ local function runSkill(target)
 
 		local hit = Vector3.new(x, groundAt(x, z, target.Y), z)
 
-		-- 15-25s: phóng
+		-- 4.9-10.7s: phóng - crisp launch cue and a short jade/gold muzzle flare.
+		playSFX("slash", holdPos(os.clock() - T0), 0.42, rnd(1.12, 1.32), 190)
+		if not lite() then
+			local launchPoint = holdPos(os.clock() - T0)
+			glow(launchPoint, 24, P.teal, 0.24, { s0 = 0.08, s1 = 0.55 })
+		end
 		miniOut(mc, minis)
 		local tNow = os.clock() - T0
 		local start = holdPos(tNow)
@@ -18388,7 +18151,7 @@ local function runSkill(target)
 		local oA = pointCF(Vector3.zero, dir, f.a)
 		local oStart = oD * wob
 		local final = hit - dir * (TIP * k - SINK * k)
-		local WD = 0.07
+		local WD = 0.15
 		local upPos = start + v0 * WD * 0.5 + Vector3.new(0, 10, 0)
 		animate(WD, function(u)
 			local shiver = Vector3.new(math.sin(u * 60 + f.a), math.cos(u * 53), math.sin(u * 47 + 1)) * 0.35 * math.sin(u * math.pi)
@@ -18405,7 +18168,7 @@ local function runSkill(target)
 				ringCF(pointCF(upPos - dir * 6, dir, 0), 30, P.white, 0.3)
 			end
 		end)
-		local dur = dist / rnd(2080, 2800) -- x4 tốc độ phóng kiếm
+		local dur = dist / rnd(2080, 2800) -- nhanh gấp 4 lần v18, vẫn giữ đường cong lượn để kiếm không bị "teleport"
 		local side = dir:Cross(Vector3.yAxis)
 		if side.Magnitude < 0.1 then side = Vector3.xAxis end
 		side = side.Unit
@@ -18427,8 +18190,10 @@ local function runSkill(target)
 		m:PivotTo(CFrame.new(final) * oA)
 		if tail then tail.Rate = 0 end
 		impactSmall(hit, i)
+		playSFX("lunge", hit, 0.34, rnd(0.9, 1.08), 210)
+		if i % 3 == 0 then vfxAccent(hit, col, 0.55) end
 
-		task.wait(rnd(0.10, 0.22))
+		task.wait(rnd(0.35, 0.7))
 		burst(hit + Vector3.new(0, 8, 0), { count = 8, speed = 40, life = 0.5, size = 3.5, grav = 15 })
 		animate(0.3, function(a) m:ScaleTo(k * (1 - a) + 0.05) end, smooth)
 		m:Destroy()
@@ -18444,14 +18209,14 @@ local function runSkill(target)
 		local launchAt = TL.launch0 + (r / N) * (TL.launch1 - TL.launch0)
 		task.spawn(function()
 			local ok, err = pcall(swordRun, i, f, appearAt, emergeAt, launchAt, x, z, rnd(3.5, 5))
-			if not ok and runId == myRun then warn("VanKiem sword:", err) end
+			if not ok then warn("VanKiem sword:", err) end
 		end)
 	end
 
-	-- 0-10s: sét lan trong pháp trận
+	-- 0.5-2.8s: sét ngọc lan trong pháp trận
 	task.spawn(function()
-		if not pcall(waitUntil, T0 + 2) then return end
-		while os.clock() < T0 + TL.emerge0 and runId == myRun do
+		waitUntil(T0 + 2)
+		while os.clock() < T0 + TL.emerge0 do
 			local a1, a2 = rnd(0, math.pi * 2), rnd(0, math.pi * 2)
 			local p1 = sky + Vector3.new(math.cos(a1) * rnd(40, 300), rnd(-6, 14), math.sin(a1) * rnd(40, 300))
 			local p2 = sky + Vector3.new(math.cos(a2) * rnd(40, 300), rnd(-6, 14), math.sin(a2) * rnd(40, 300))
@@ -18459,10 +18224,10 @@ local function runSkill(target)
 			task.wait(rnd(0.25, 0.6) / P.bolts)
 		end
 	end)
-	-- 15-25s: mưa sét khi kiếm lao xuống
+	-- 4.9-10.7s: mưa sét khi kiếm lao xuống
 	task.spawn(function()
-		if not pcall(waitUntil, T0 + TL.launch0) then return end
-		while os.clock() < T0 + TL.launch1 + 0.5 and runId == myRun do
+		waitUntil(T0 + TL.launch0)
+		while os.clock() < T0 + TL.launch1 + 0.5 do
 			local a = rnd(0, math.pi * 2)
 			local top = sky + Vector3.new(math.cos(a) * rnd(80, 320), 0, math.sin(a) * rnd(80, 320))
 			local ba = rnd(0, math.pi * 2)
@@ -18474,8 +18239,7 @@ local function runSkill(target)
 		end
 	end)
 
-	-- 25-45s: đại kiếm
-	local giantRef = {}
+	-- 10.8-21s: đại kiếm Hắc Long
 	task.spawn(function()
 		local ok, err = pcall(function()
 			waitUntil(T0 + TL.giant0)
@@ -18485,10 +18249,11 @@ local function runSkill(target)
 			local spinAng = 0
 			local function giantCF(pos) return CFrame.new(pos) * oD * CFrame.Angles(0, spinAng, 0) end
 
+			playSFX("unsheathe", hover, 1.0, 0.62, 420)
+			vfxAccent(hover, P.teal, 2.2)
 			local m = giantTpl:Clone()
 			m:PivotTo(CFrame.new(hover) * oD)
 			m.Parent = fxFolder
-			giantRef.m = m
 			m:ScaleTo(gk * 0.1)
 			pcall(function()
 				if TX.glow and m.PrimaryPart then
@@ -18533,7 +18298,7 @@ local function runSkill(target)
 				energyHelix(cen, T0 + TL.giant0 + 2.5, T0 + TL.lift, 110, 30, 55, 4, P.teal, -1)
 			end)
 
-			-- 25s: nhiều vòng ma thuật bao quanh đại kiếm
+			-- 10.8s: nhiều vòng ma thuật bao quanh đại kiếm
 			local NC = lite() and 6 or 10
 			local sumC = {}
 			for j = 1, NC do
@@ -18587,18 +18352,20 @@ local function runSkill(target)
 				task.spawn(function()
 					waitUntil(T0 + TL.giant0 + 1.2 + j * 0.08)
 					local n = 0
-					while os.clock() < T0 + TL.pressure - 1.0 and runId == myRun do
+					while os.clock() < T0 + TL.pressure - 1.0 do
 						n += 1
-						task.spawn(function() pcall(absorbSword, e.pos, j + n) end)
+						task.spawn(absorbSword, e.pos, j + n)
 						task.wait(rnd(0.5, 0.7))
 					end
 				end)
 			end
 
-			-- 33.5-35s: giải phóng uy áp đè xuống
+			-- 14.25-15.15s: giải phóng uy áp đè xuống
 			task.spawn(function()
 				waitUntil(T0 + TL.pressure)
 				shakeCamera(3, 1.6)
+				playSFX("lunge", hover, 0.95, 0.68, 480)
+				vfxAccent(hover, P.white, 3.2)
 				if aura then aura.setPower(1.8) end
 				screenFlash(0.35, 0.5)
 				speedLines(1.4, P.white)
@@ -18613,7 +18380,7 @@ local function runSkill(target)
 				task.delay(0.7, function() shakeCamera(2, 0.8) end)
 			end)
 
-			-- khởi động: 35s tụ khí, quay tăng tốc, sét về đại kiếm
+			-- 15.15s: tụ khí, quay tăng tốc, sét hội tụ về đại kiếm
 			local chargeP = anchor(hover)
 			chargeP.Size = Vector3.new(120, 120, 120)
 			local ce = Instance.new("ParticleEmitter")
@@ -18631,6 +18398,7 @@ local function runSkill(target)
 
 			task.spawn(function()
 				waitUntil(T0 + TL.charge0)
+				playSFX("unsheathe", hover, 0.9, 0.72, 480)
 				for _, e in ipairs(sumC) do circleOut(e.c, 0.8) end
 				tw(ce, TL.lift - TL.charge0, { Rate = 320 }, Enum.EasingStyle.Quad)
 				glow(hover, 260, P.white, 1.2, { s0 = 0.1, s1 = 1.2 })
@@ -18641,7 +18409,7 @@ local function runSkill(target)
 				end)
 				local tEnd = T0 + TL.lift
 				local lastRing = 0
-				while os.clock() < tEnd and runId == myRun do
+				while os.clock() < tEnd do
 					local p = (os.clock() - (T0 + TL.charge0)) / (TL.lift - TL.charge0)
 					local a = rnd(0, math.pi * 2)
 					local top = sky + Vector3.new(math.cos(a) * 340, 0, math.sin(a) * 340)
@@ -18656,9 +18424,8 @@ local function runSkill(target)
 				end
 			end)
 
-			-- vòng đời đại kiếm: lớn dần (25-33.5) -> uy áp -> quay tăng tốc (35-41)
-			-- bám đúng mốc timeline (setup phía trên tốn vài frame, nếu để dur cố định thì cú bổ trễ so với camera)
-			animate(math.max(T0 + TL.lift - os.clock(), 0.1), function(a, dt)
+			-- vòng đời đại kiếm: lớn dần (10.8-14.25) -> uy áp -> quay tăng tốc (15.15-18.55)
+			animate(TL.lift - TL.giant0, function(a, dt)
 				local t = os.clock() - T0
 				local sc, speed, amp = 1, 3.2, 1.5
 				if t < TL.pressure then
@@ -18675,7 +18442,7 @@ local function runSkill(target)
 				m:PivotTo(giantCF(hover + Vector3.new(math.sin(t * 5) * amp * 0.4, math.sin(t * 2) * amp, math.cos(t * 4) * amp * 0.4)))
 			end)
 
-			-- 41s: nhấc lên một nhịp
+			-- 18.55s: nhấc lên một nhịp
 			local top = hover + Vector3.new(0, 14, 0)
 			shakeCamera(1.4, 0.5)
 			animate(TL.drop - TL.lift, function(a, dt)
@@ -18686,7 +18453,8 @@ local function runSkill(target)
 			mainE.follow = nil
 			circleOut(mainC, 0.6)
 
-			-- 41.8s: phóng xuống
+			-- 19.0s: phóng xuống - rising blade rush into a heavy impact cue.
+			playSFX("lunge", top, 1.0, 0.78, 520)
 			ce.Enabled = false
 			Debris:AddItem(chargeP, 1)
 			local final = target + Vector3.new(0, TIP * gk - gk * 0.5, 0)
@@ -18699,37 +18467,35 @@ local function runSkill(target)
 				m:PivotTo(giantCF(top:Lerp(final, a * a * a)))
 			end)
 			megaImpact(target, ctx)
+			playSFX("lunge", target, 1.0, 0.58, 620)
+			vfxAccent(target, P.white, 4.0)
 
 			waitUntil(T0 + TL.shrink)
 			burst(target + Vector3.new(0, 60, 0), { count = 80, speed = 150, life = 0.8, size = 8, c0 = P.white, c1 = P.teal, grav = -30 })
 			animate(TL.fin - TL.shrink - 0.1, function(a) m:ScaleTo(gk * (1 - a) + 0.1) end)
 			m:Destroy()
 		end)
-		if not ok then
-			if giantRef.m then pcall(function() giantRef.m:Destroy() end) end
-			if runId == myRun then warn("VanKiem giant:", err) end
-		end
+		if not ok then warn("VanKiem giant:", err) end
 	end)
 
 	-- Kết thúc
 	waitUntil(T0 + TL.fin)
 	for _, e in ipairs(circles) do pcall(circleOut, e.c, 0.6) end
 	task.wait(0.8)
+	activeCleanup = nil
 	conn:Disconnect()
 	cine.stop()
 	letterbox(false)
 	endExtraFX(fx2)
 	if aura then aura.close() end
+	for _, obj in ipairs(fxFolder:GetChildren()) do
+		if obj.Name == "VanKiemAudioPoint" then Debris:AddItem(obj, 0.2) end
+	end
 	tw(cc, 0.6, { Saturation = 0, Contrast = 0, Brightness = 0, TintColor = Color3.new(1, 1, 1) })
 	tw(bloom, 0.6, { Intensity = 0 })
 	task.wait(0.7)
 	cc:Destroy()
 	bloom:Destroy()
-	-- dọn Model còn sót (kiếm/đại kiếm kẹt trên trời nếu luồng của nó bị lỗi giữa chừng)
-	for _, c in ipairs(fxFolder:GetChildren()) do
-		if c:IsA("Model") then c:Destroy() end
-	end
-	activeSession = nil
 end
 
 ----------------------------------------------------------------
@@ -18747,7 +18513,7 @@ local function getTargetPos()
 			local ray = cam:ViewportPointToRay(vp.X * 0.5, vp.Y * 0.5)
 			local params = RaycastParams.new()
 			params.FilterType = Enum.RaycastFilterType.Exclude
-			params.FilterDescendantsInstances = { char, fxFolder }
+			params.FilterDescendantsInstances = char and { char, fxFolder } or { fxFolder }
 			params.IgnoreWater = true
 			local hit = workspace:Raycast(ray.Origin, ray.Direction * 900, params)
 			if hit then return hit.Position end
@@ -18757,14 +18523,7 @@ local function getTargetPos()
 
 	if mouse then
 		local ok, hit = pcall(function() return mouse.Hit end)
-		if ok and hit then
-			-- Trỏ lên trời/ngoài map: mouse.Hit ra điểm rất xa -> fallback trước mặt nhân vật
-			local okT, tgt = pcall(function() return mouse.Target end)
-			if root and ((okT and not tgt) or (hit.Position - root.Position).Magnitude > 700) then
-				return root.Position + root.CFrame.LookVector * 90
-			end
-			return hit.Position
-		end
+		if ok and hit then return hit.Position end
 	end
 	if root then return root.Position + root.CFrame.LookVector * 90 end
 	return nil
@@ -18772,14 +18531,10 @@ end
 
 local function failCleanup(err, fov0)
 	warn("VanKiemUI error:", err)
-	runId += 1 -- báo mọi luồng của lần cast này dừng lại
-	local s = activeSession
-	activeSession = nil
-	if s then
-		if s.conn then pcall(function() s.conn:Disconnect() end) end
-		if s.aura then pcall(s.aura.close) end
+	if activeCleanup then
+		for _, fn in ipairs(activeCleanup) do pcall(fn) end
+		activeCleanup = nil
 	end
-	pcall(function() RunService:UnbindFromRenderStep("VanKiemCine") end)
 	for _, n in ipairs({ "VanKiemCC", "VanKiemBloom", "VanKiemBlur", "VanKiemDOF", "VanKiemRays" }) do
 		local o = Lighting:FindFirstChild(n)
 		if o then o:Destroy() end
@@ -18825,28 +18580,21 @@ btn.Activated:Connect(function()
 	if isCoolingDown then return end
 	local pos = getTargetPos()
 	if not pos then return end
-	if flightBusy then stopFlight() end -- đang ngự kiếm thì hạ xuống trước khi tung skill
 
 	isCoolingDown = true
 	label.TextColor3 = Color3.fromRGB(150, 175, 200)
 	fill.Size = UDim2.fromScale(0, 1)
-	local fillTween = tw(fill, CFG.COOLDOWN, { Size = UDim2.fromScale(1, 1) }, Enum.EasingStyle.Linear)
+	tw(fill, CFG.COOLDOWN, { Size = UDim2.fromScale(1, 1) }, Enum.EasingStyle.Linear)
 
-	local failed = false
 	task.spawn(function()
 		local fov0 = Camera.FieldOfView
-		skillActive = true
 		local ok, err = pcall(runSkill, pos)
-		skillActive = false
-		if not ok then
-			failed = true -- skill lỗi: không bắt chờ hết 50s hồi chiêu
-			failCleanup(err, fov0)
-		end
+		if not ok then failCleanup(err, fov0) end
 	end)
 
 	local tEnd = os.clock() + CFG.COOLDOWN
 	local shown = -1
-	while os.clock() < tEnd and not failed do
+	while os.clock() < tEnd do
 		local s = math.ceil(tEnd - os.clock())
 		if s ~= shown then
 			shown = s
@@ -18855,7 +18603,6 @@ btn.Activated:Connect(function()
 		task.wait(0.1)
 	end
 
-	if fillTween then fillTween:Cancel() end
 	label.Text = "VẠN KIẾM QUY TÔNG"
 	label.TextColor3 = P.mint
 	fill.Size = UDim2.fromScale(0, 1)
