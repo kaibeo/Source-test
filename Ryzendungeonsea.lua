@@ -70,6 +70,7 @@ local LastDodgeAngleSign = 0
 local LastStuckCheckPos = nil
 local LastStuckTime = 0
 local StuckEscapeCount = 0
+local EscapeUntil = 0
 
 -- Cache kích thước mũi thuyền & movers đã tắt tạm
 local CachedBoat = nil
@@ -208,6 +209,7 @@ local function CancelTween()
 end
 
 local function TweenTo(targetCFrame, speed)
+    if not Running or not Config.Enabled then return end
     local _, hrp = GetChar()
     if not hrp then return end
     local dist = (hrp.Position - targetCFrame.Position).Magnitude
@@ -266,7 +268,7 @@ local function GetMyBoat()
 
         if isOwner then
             local hp = boat:FindFirstChild("Health") or boat:FindFirstChild("BoatHealth")
-            if hp and tonumber(hp.Value) and hp.Value <= 0 then
+            if hp and tonumber(hp.Value) and tonumber(hp.Value) <= 0 then
                 continue
             end
             local seat = boat:FindFirstChild("VehicleSeat", true)
@@ -347,6 +349,7 @@ local function StopSailing()
     LastDodgeAngleSign = 0
     LastStuckCheckPos = nil
     StuckEscapeCount = 0
+    EscapeUntil = 0
     RestoreBoatMovers()
     ClearDebugLines()
 end
@@ -448,12 +451,6 @@ local function BoardBoat(boat, seat)
                     firetouchinterest(hrp, seat, 0)
                     task.wait(0.04)
                     firetouchinterest(hrp, seat, 1)
-                end)
-            end
-
-            if attempt >= 4 and not IsSeatedIn(hum, seat) then
-                pcall(function()
-                    hum:ChangeState(Enum.HumanoidStateType.Seated)
                 end)
             end
 
@@ -681,6 +678,7 @@ table.insert(Connections, RunService.Heartbeat:Connect(function(dt)
             DodgeDir = RotateY(bowForward, escapeAngle)
             DodgeSide = escapeAngle > 0 and "Thoát kẹt Trái" or "Thoát kẹt Phải"
             DodgeUntil = now + 0.9
+            EscapeUntil = DodgeUntil
             LastDodgeAngleSign = escapeAngle > 0 and 1 or -1
         else
             StuckEscapeCount = 0
@@ -695,7 +693,7 @@ table.insert(Connections, RunService.Heartbeat:Connect(function(dt)
     local isDodging = false
     local speedMult = 1
 
-    if hasHit then
+    if hasHit and now >= EscapeUntil then
         -- Phát hiện vật thể trong vùng 60° phía trước 20 studs -> tự chọn hướng trống bẻ lái ngay
         DodgeDir, DodgeSide = FindBestClearDirection(seatOrigin, bowOrigin, bowForward, targetDir, rayParams)
         DodgeUntil = now + (closestDist < 10 and 0.75 or Config.DodgeHoldTime)
@@ -749,8 +747,13 @@ end))
 local function EquipWeapon()
     local char = LocalPlayer.Character
     if not char or not char:FindFirstChild("Humanoid") then return end
+    local function IsWanted(tool)
+        return tool.ToolTip == Config.WeaponType or string.find(tool.Name, Config.WeaponType, 1, true) ~= nil
+    end
+    local held = char:FindFirstChildOfClass("Tool")
+    if held and IsWanted(held) then return end
     for _, tool in ipairs(LocalPlayer.Backpack:GetChildren()) do
-        if tool:IsA("Tool") and (tool.ToolTip == Config.WeaponType or string.find(tool.Name, Config.WeaponType)) then
+        if tool:IsA("Tool") and IsWanted(tool) then
             char.Humanoid:EquipTool(tool)
             return
         end
@@ -781,6 +784,7 @@ local function DoFastAttack(targetModel)
     else
         VirtualUser:CaptureController()
         VirtualUser:Button1Down(Vector2.new(1280, 672))
+        VirtualUser:Button1Up(Vector2.new(1280, 672))
     end
 end
 
@@ -843,11 +847,16 @@ local function FindDungeonKey()
     CachedKeyPart, CachedKeyPrompt = nil, nil
 
     for _, obj in ipairs(workspace:GetDescendants()) do
-        if (obj:IsA("BasePart") or obj:IsA("Model")) and not IsInIgnoredContainer(obj) then
+        if (obj:IsA("BasePart") or obj:IsA("Model"))
+            and string.find(string.lower(obj.Name), "key", 1, true)
+            and not IsInIgnoredContainer(obj) then
             local lower = string.lower(obj.Name)
             local matched = MatchesKeyword(obj.Name, Config.KeyKeywords)
-            local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-            local touch = obj:FindFirstChildWhichIsA("TouchTransmitter", true)
+            local prompt, touch
+            if matched or lower == "key" then
+                prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                touch = obj:FindFirstChildWhichIsA("TouchTransmitter", true)
+            end
 
             -- Chỉ nhận đúng tên Key riêng nếu có prompt/touch thật (chống nhầm Monkey / prop map)
             if not matched and lower == "key" and (prompt or touch) then
@@ -879,6 +888,12 @@ local function FindDungeonTarget()
 
     local _, hrp = GetChar()
     if not hrp then return nil, false end
+    -- Không đánh quái thường khi đang ngồi thuyền hoặc còn ở khu bến mua thuyền
+    local _, _, myHum = GetChar()
+    if Config.AutoSail and ((myHum and myHum.Sit)
+        or (hrp.Position - Config.BoatDealerCFrame.Position).Magnitude < 1500) then
+        return nil, false
+    end
     local nearest, minDist = nil, 450
     for _, mob in ipairs(enemies:GetChildren()) do
         local hum = mob:FindFirstChild("Humanoid")
@@ -904,10 +919,10 @@ local function FindDungeonEntrance()
     LastEntranceScan = tick()
     CachedEntPart, CachedEntPrompt, CachedEntClick, CachedEntTouch = nil, nil, nil, nil
 
-    for _, container in ipairs({workspace, workspace:FindFirstChild("Map"), workspace:FindFirstChild("_WorldOrigin")}) do
+    for _, container in ipairs({workspace}) do
         if container then
             for _, obj in ipairs(container:GetDescendants()) do
-                if (obj:IsA("Model") or obj:IsA("BasePart")) and not IsInIgnoredContainer(obj) and MatchesKeyword(obj.Name, Config.EntranceKeywords) then
+                if (obj:IsA("Model") or obj:IsA("BasePart")) and MatchesKeyword(obj.Name, Config.EntranceKeywords) and not IsInIgnoredContainer(obj) then
                     local part = obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")) or obj
                     if part then
                         local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
@@ -935,13 +950,12 @@ local function UpdateStatus(text)
     end
 end
 
-task.spawn(function()
-    while Running and task.wait(0.15) do
+local function MainTick()
         if not Config.Enabled then
             IsBoarding = false
             StopSailing()
             UpdateStatus("Đang tắt")
-            continue
+            return
         end
 
         local char, hrp, hum = GetChar()
@@ -949,7 +963,7 @@ task.spawn(function()
             IsBoarding = false
             StopSailing()
             UpdateStatus("Đang chờ hồi sinh...")
-            continue
+            return
         end
 
         -- BƯỚC 1: Hạ Bản sao (Clone) mở cổng
@@ -960,9 +974,11 @@ task.spawn(function()
             EquipWeapon()
             local targetPos = clone.HumanoidRootPart.CFrame * CFrame.new(0, Config.HoverHeight, 0) * CFrame.Angles(math.rad(-90), 0, 0)
             TweenTo(targetPos)
-            DoFastAttack(clone)
-            UseSkills()
-            continue
+            if (hrp.Position - clone.HumanoidRootPart.Position).Magnitude < 60 then
+                DoFastAttack(clone)
+                UseSkills()
+            end
+            return
         end
 
         -- BƯỚC 2: Nhặt Chìa khóa
@@ -982,7 +998,7 @@ task.spawn(function()
                     end)
                 end
             end
-            continue
+            return
         end
 
         -- BƯỚC 3: Đánh Boss / Quái
@@ -993,9 +1009,11 @@ task.spawn(function()
             EquipWeapon()
             local targetPos = target.HumanoidRootPart.CFrame * CFrame.new(0, Config.HoverHeight, 0) * CFrame.Angles(math.rad(-90), 0, 0)
             TweenTo(targetPos)
-            DoFastAttack(target)
-            if isBoss then UseSkills() end
-            continue
+            if (hrp.Position - target.HumanoidRootPart.Position).Magnitude < 60 then
+                DoFastAttack(target)
+                if isBoss then UseSkills() end
+            end
+            return
         end
 
         -- BƯỚC 4: Kích hoạt đảo / Vào cổng
@@ -1017,7 +1035,7 @@ task.spawn(function()
                 end
                 task.wait(0.5)
             end
-            continue
+            return
         end
 
         -- BƯỚC 5: Tự mua thuyền, leo ghế lái & tuần tra Biển Danger Lv6
@@ -1062,6 +1080,15 @@ task.spawn(function()
             IsBoarding = false
             StopSailing()
             UpdateStatus("Đang chờ Sea Dungeon xuất hiện...")
+        end
+end
+
+task.spawn(function()
+    while Running and task.wait(0.15) do
+        local ok, err = pcall(MainTick)
+        if not ok then
+            IsBoarding = false
+            warn("[SeaDungeon] " .. tostring(err))
         end
     end
 end)
@@ -1152,6 +1179,7 @@ CreateToggle("Auto Sea Dungeon", 75, Config.Enabled, function(val)
         IsBoarding = false
         StopSailing()
         StopBodyVelocity()
+        SetCharCollide(LocalPlayer.Character, true)
     end
 end)
 
@@ -1187,6 +1215,7 @@ env.SeaDungeonCleanup = function()
     CancelTween()
     StopSailing()
     StopBodyVelocity()
+    SetCharCollide(LocalPlayer.Character, true)
     for _, conn in ipairs(Connections) do
         pcall(function() conn:Disconnect() end)
     end
