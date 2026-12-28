@@ -388,6 +388,8 @@ local function LeaveBoat()
     end
 end
 
+local BuyCount = 0 -- giới hạn số lần mua để không mất tiền liên tục
+
 local function BuyAvailableBoat()
     if GetMyBoat() then return true end
     if tick() - LastBuyAttempt < 3 then return false end
@@ -400,6 +402,11 @@ local function BuyAvailableBoat()
         if boats then
             for _, b in ipairs(boats:GetChildren()) do before[b] = true end
         end
+        if BuyCount >= 3 then
+            warn("[SeaDungeon] Đã gọi mua 3 lần mà không nhận ra thuyền, ngừng mua")
+            return false
+        end
+        BuyCount += 1
         pcall(function()
             CommF_:InvokeServer("BuyBoat", boatName)
         end)
@@ -461,45 +468,47 @@ local function BoardBoat(boat, seat)
         return false, "approaching"
     end
 
-    -- Bắt đầu pha leo ghế: tắt noclip & hủy BodyVelocity để weld ghế ăn ngay
+    -- Bắt đầu pha leo ghế: tắt noclip & hủy BodyVelocity để ghế bắt được nhân vật
     IsBoarding = true
     CancelTween()
     StopBodyVelocity()
-    SetCharCollide(char, true)
-    pcall(function() seat.Disabled = false end)
-    hum.PlatformStand = false
-    hum.Jump = false
 
-    local ok = pcall(function()
-        for attempt = 1, 7 do
-            if not Running or not Config.Enabled or not seat.Parent or not hum.Parent then
-                break
-            end
-            if IsSeatedIn(hum, seat) then
-                break
-            end
+    local ok, err = pcall(function()
+        SetCharCollide(char, true)
+        seat.Disabled = false
+        seat.CanTouch = true
+        hum.PlatformStand = false
+        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+        hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        task.wait(0.2)
 
+        for attempt = 1, 6 do
+            if not Running or not Config.Enabled or not seat.Parent or not hum.Parent then break end
+            if IsSeatedIn(hum, seat) then break end
+
+            -- Đặt nhân vật phía trên ghế MỘT lần rồi để rơi tự nhiên (không ghim CFrame liên tục)
             StopBodyVelocity()
-            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.Anchored = false
+            hrp.CFrame = seat.CFrame * CFrame.new(0, 3, 0)
+            hrp.AssemblyLinearVelocity = Vector3.new(0, -8, 0)
             hrp.AssemblyAngularVelocity = Vector3.zero
 
-            -- Mấy nhịp đầu thả cao nhẹ trên ghế, các nhịp sau ép sát mặt ghế
-            local dropY = (attempt <= 2) and 1.8 or 0.4
-            hrp.CFrame = seat.CFrame * CFrame.new(0, dropY, 0)
-
-            pcall(function()
-                seat:Sit(hum)
-            end)
-
-            if firetouchinterest then
-                pcall(function()
-                    firetouchinterest(hrp, seat, 0)
-                    task.wait(0.04)
-                    firetouchinterest(hrp, seat, 1)
-                end)
+            local start = tick()
+            while tick() - start < 0.7 and not IsSeatedIn(hum, seat) do
+                task.wait(0.05)
             end
 
-            task.wait(0.12)
+            -- Chưa ngồi được: giả lập chạm ghế, lần cuối mới ép ngồi
+            if not IsSeatedIn(hum, seat) and firetouchinterest then
+                firetouchinterest(hrp, seat, 0)
+                task.wait(0.1)
+                firetouchinterest(hrp, seat, 1)
+                task.wait(0.3)
+            end
+            if not IsSeatedIn(hum, seat) and attempt >= 4 then
+                seat:Sit(hum)
+                task.wait(0.3)
+            end
         end
     end)
 
@@ -507,6 +516,7 @@ local function BoardBoat(boat, seat)
     if ok and IsSeatedIn(hum, seat) then
         return true
     end
+    warn("[SeaDungeon] Không ngồi được ghế: " .. (ok and ("cách ghế " .. math.floor((hrp.Position - seat.Position).Magnitude) .. " stud") or tostring(err)))
     return false, "retry"
 end
 
@@ -882,7 +892,7 @@ local function FindPlayerClone()
 end
 
 local function FindDungeonKey()
-    if tick() - LastKeyScan < 0.5 then
+    if tick() - LastKeyScan < 3 then
         if CachedKeyPart and CachedKeyPart.Parent and CachedKeyPart.Transparency < 1 then
             return CachedKeyPart, CachedKeyPrompt
         end
@@ -955,7 +965,7 @@ local function FindDungeonTarget()
 end
 
 local function FindDungeonEntrance()
-    if tick() - LastEntranceScan < 0.5 then
+    if tick() - LastEntranceScan < 3 then
         if CachedEntPart and CachedEntPart.Parent then
             return CachedEntPart, CachedEntPrompt, CachedEntClick, CachedEntTouch
         end
@@ -1100,6 +1110,7 @@ local function MainTick()
                     BuyAvailableBoat()
                 end
             else
+                BuyCount = 0
                 if not IsSeatedIn(hum, seat) then
                     StopSailing()
                     UpdateStatus("Đang leo lên ghế lái...")
@@ -1131,7 +1142,7 @@ local function MainTick()
 end
 
 task.spawn(function()
-    while Running and task.wait(0.15) do
+    while Running and task.wait(0.25) do
         local ok, err = pcall(MainTick)
         if not ok then
             IsBoarding = false
