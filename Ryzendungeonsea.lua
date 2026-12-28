@@ -242,6 +242,25 @@ local function RotateTowardHorizontal(fromDir, toDir, maxAngleRad)
     return Vector3.new(math.sin(newAngle), 0, math.cos(newAngle)).Unit
 end
 
+local BoughtBoat = nil -- thuyền mới xuất hiện ngay sau khi mua
+
+local function GetOwnerValue(boat)
+    local owner = boat:FindFirstChild("Owner")
+    if owner and owner:IsA("ValueBase") then return owner.Value end
+    return boat:GetAttribute("Owner")
+end
+
+local function IsOtherPlayers(boat)
+    local val = GetOwnerValue(boat)
+    if val == nil then return false end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and (val == plr or tostring(val) == plr.Name or tostring(val) == tostring(plr.UserId)) then
+            return true
+        end
+    end
+    return false
+end
+
 local function GetMyBoat()
     local boats = workspace:FindFirstChild("Boats")
     if not boats then return nil, nil end
@@ -264,6 +283,10 @@ local function GetMyBoat()
             if attr == LocalPlayer.Name or attr == LocalPlayer.UserId then
                 isOwner = true
             end
+        end
+
+        if boat == BoughtBoat then
+            isOwner = true
         end
 
         if isOwner then
@@ -372,6 +395,11 @@ local function BuyAvailableBoat()
 
     for _, boatName in ipairs(Config.BoatPriority) do
         if not Config.Enabled or not Running then return false end
+        local before = {}
+        local boats = workspace:FindFirstChild("Boats")
+        if boats then
+            for _, b in ipairs(boats:GetChildren()) do before[b] = true end
+        end
         pcall(function()
             CommF_:InvokeServer("BuyBoat", boatName)
         end)
@@ -380,6 +408,23 @@ local function BuyAvailableBoat()
             task.wait(0.15)
             if GetMyBoat() then
                 return true
+            end
+            boats = workspace:FindFirstChild("Boats")
+            local _, hrp = GetChar()
+            if boats and hrp then
+                local best, bestDist = nil, 300
+                for _, b in ipairs(boats:GetChildren()) do
+                    if not before[b] and not IsOtherPlayers(b) and b:FindFirstChildWhichIsA("VehicleSeat", true) then
+                        local d = (b:GetPivot().Position - hrp.Position).Magnitude
+                        if d < bestDist then
+                            best, bestDist = b, d
+                        end
+                    end
+                end
+                if best then
+                    BoughtBoat = best
+                    return true
+                end
             end
         end
     end
@@ -1049,7 +1094,9 @@ local function MainTick()
                     UpdateStatus("Đang bay tới NPC mua thuyền...")
                     TweenTo(Config.BoatDealerCFrame)
                 else
-                    UpdateStatus("Đang mua thuyền...")
+                    local boats = workspace:FindFirstChild("Boats")
+                    UpdateStatus("Đang mua thuyền... chưa thấy thuyền của bạn (Boats: "
+                        .. (boats and #boats:GetChildren() or "không có") .. ")")
                     BuyAvailableBoat()
                 end
             else
