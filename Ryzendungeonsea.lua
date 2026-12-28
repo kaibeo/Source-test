@@ -261,49 +261,18 @@ local function IsOtherPlayers(boat)
     return false
 end
 
+-- Thuyền = chiếc có ghế lái mà bạn đang ngồi
 local function GetMyBoat()
+    local _, _, hum = GetChar()
+    local seat = hum and hum.SeatPart
+    if not seat or not seat:IsA("VehicleSeat") then return nil, nil end
     local boats = workspace:FindFirstChild("Boats")
-    if not boats then return nil, nil end
-
-    for _, boat in ipairs(boats:GetChildren()) do
-        local isOwner = false
-        local owner = boat:FindFirstChild("Owner")
-        if owner then
-            local val = owner.Value
-            if val == LocalPlayer
-                or val == LocalPlayer.Name
-                or val == LocalPlayer.UserId
-                or tostring(val) == LocalPlayer.Name
-                or tostring(val) == tostring(LocalPlayer.UserId) then
-                isOwner = true
-            end
-        end
-        if not isOwner then
-            local attr = boat:GetAttribute("Owner")
-            if attr == LocalPlayer.Name or attr == LocalPlayer.UserId then
-                isOwner = true
-            end
-        end
-
-        if boat == BoughtBoat then
-            isOwner = true
-        end
-
-        if isOwner then
-            local hp = boat:FindFirstChild("Health") or boat:FindFirstChild("BoatHealth")
-            if hp and tonumber(hp.Value) and tonumber(hp.Value) <= 0 then
-                continue
-            end
-            local seat = boat:FindFirstChild("VehicleSeat", true)
-            if not (seat and seat:IsA("VehicleSeat")) then
-                seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
-            end
-            if seat and seat.Parent then
-                return boat, seat
-            end
-        end
+    local boat = seat:FindFirstAncestorOfClass("Model")
+    while boat and boats and boat:IsDescendantOf(boats) and boat.Parent ~= boats do
+        boat = boat.Parent
     end
-    return nil, nil
+    if not boat then return nil, nil end
+    return boat, seat
 end
 
 local function IsSeatedIn(hum, seat)
@@ -389,136 +358,6 @@ local function LeaveBoat()
 end
 
 local BuyCount = 0 -- giới hạn số lần mua để không mất tiền liên tục
-
-local function BuyAvailableBoat()
-    if GetMyBoat() then return true end
-    if tick() - LastBuyAttempt < 3 then return false end
-    LastBuyAttempt = tick()
-
-    for _, boatName in ipairs(Config.BoatPriority) do
-        if not Config.Enabled or not Running then return false end
-        local before = {}
-        local boats = workspace:FindFirstChild("Boats")
-        if boats then
-            for _, b in ipairs(boats:GetChildren()) do before[b] = true end
-        end
-        if BuyCount >= 3 then
-            warn("[SeaDungeon] Đã gọi mua 3 lần mà không nhận ra thuyền, ngừng mua")
-            return false
-        end
-        BuyCount += 1
-        pcall(function()
-            CommF_:InvokeServer("BuyBoat", boatName)
-        end)
-        -- Chờ server spawn thuyền tối đa ~1.5s rồi mới thử thuyền tiếp theo
-        for _ = 1, 10 do
-            task.wait(0.15)
-            if GetMyBoat() then
-                return true
-            end
-            boats = workspace:FindFirstChild("Boats")
-            local _, hrp = GetChar()
-            if boats and hrp then
-                local best, bestDist = nil, 300
-                for _, b in ipairs(boats:GetChildren()) do
-                    if not before[b] and not IsOtherPlayers(b) and b:FindFirstChildWhichIsA("VehicleSeat", true) then
-                        local d = (b:GetPivot().Position - hrp.Position).Magnitude
-                        if d < bestDist then
-                            best, bestDist = b, d
-                        end
-                    end
-                end
-                if best then
-                    BoughtBoat = best
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
--- Hàm leo thuyền đã fix dứt điểm lỗi lơ lửng không chịu ngồi
-local function BoardBoat(boat, seat)
-    local char, hrp, hum = GetChar()
-    if not char or not hrp or not hum or not boat or not seat or not seat.Parent then
-        return false
-    end
-
-    if IsSeatedIn(hum, seat) then
-        IsBoarding = false
-        return true
-    end
-
-    -- Nếu đang ngồi nhầm ghế phụ / thuyền người khác thì nhảy ra trước
-    if hum.Sit and hum.SeatPart ~= seat then
-        hum.Jump = true
-        hum.Sit = false
-        task.wait(0.3)
-    end
-
-    if seat.Occupant and seat.Occupant ~= hum then
-        return false, "occupied"
-    end
-
-    local distToSeat = (hrp.Position - seat.Position).Magnitude
-    if distToSeat > 16 then
-        IsBoarding = false
-        TweenTo(seat.CFrame * CFrame.new(0, 4, 0))
-        return false, "approaching"
-    end
-
-    -- Bắt đầu pha leo ghế: tắt noclip & hủy BodyVelocity để ghế bắt được nhân vật
-    IsBoarding = true
-    CancelTween()
-    StopBodyVelocity()
-
-    local ok, err = pcall(function()
-        SetCharCollide(char, true)
-        seat.Disabled = false
-        seat.CanTouch = true
-        hum.PlatformStand = false
-        hum:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
-        hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-        task.wait(0.2)
-
-        for attempt = 1, 6 do
-            if not Running or not Config.Enabled or not seat.Parent or not hum.Parent then break end
-            if IsSeatedIn(hum, seat) then break end
-
-            -- Đặt nhân vật phía trên ghế MỘT lần rồi để rơi tự nhiên (không ghim CFrame liên tục)
-            StopBodyVelocity()
-            hrp.Anchored = false
-            hrp.CFrame = seat.CFrame * CFrame.new(0, 3, 0)
-            hrp.AssemblyLinearVelocity = Vector3.new(0, -8, 0)
-            hrp.AssemblyAngularVelocity = Vector3.zero
-
-            local start = tick()
-            while tick() - start < 0.7 and not IsSeatedIn(hum, seat) do
-                task.wait(0.05)
-            end
-
-            -- Chưa ngồi được: giả lập chạm ghế, lần cuối mới ép ngồi
-            if not IsSeatedIn(hum, seat) and firetouchinterest then
-                firetouchinterest(hrp, seat, 0)
-                task.wait(0.1)
-                firetouchinterest(hrp, seat, 1)
-                task.wait(0.3)
-            end
-            if not IsSeatedIn(hum, seat) and attempt >= 4 then
-                seat:Sit(hum)
-                task.wait(0.3)
-            end
-        end
-    end)
-
-    IsBoarding = false
-    if ok and IsSeatedIn(hum, seat) then
-        return true
-    end
-    warn("[SeaDungeon] Không ngồi được ghế: " .. (ok and ("cách ghế " .. math.floor((hrp.Position - seat.Position).Magnitude) .. " stud") or tostring(err)))
-    return false, "retry"
-end
 
 -- Tính chính xác vị trí mũi thuyền & bề rộng nửa thân (cache theo từng thuyền)
 local function GetBowGeometry(boat, seat, forward)
@@ -1093,49 +932,21 @@ local function MainTick()
             return
         end
 
-        -- BƯỚC 5: Tự mua thuyền, leo ghế lái & tuần tra Biển Danger Lv6
+        -- BƯỚC 5: Bạn tự ngồi ghế lái, script chỉ lái
         if Config.AutoSail then
-            local boat, seat = GetMyBoat()
-            if not boat or not seat then
-                StopSailing()
-                IsBoarding = false
-                local distToDealer = (hrp.Position - Config.BoatDealerCFrame.Position).Magnitude
-                if distToDealer > 20 then
-                    UpdateStatus("Đang bay tới NPC mua thuyền...")
-                    TweenTo(Config.BoatDealerCFrame)
-                else
-                    local boats = workspace:FindFirstChild("Boats")
-                    UpdateStatus("Đang mua thuyền... chưa thấy thuyền của bạn (Boats: "
-                        .. (boats and #boats:GetChildren() or "không có") .. ")")
-                    BuyAvailableBoat()
+            if GetMyBoat() then
+                if not IsSailing then
+                    local _, seat = GetMyBoat()
+                    IsSailing = true
+                    LastStuckCheckPos = seat.Position
+                    LastStuckTime = tick()
                 end
+                UpdateStatus("Đang lái Lv6 | " .. RadarStatusText)
             else
-                BuyCount = 0
-                if not IsSeatedIn(hum, seat) then
-                    StopSailing()
-                    UpdateStatus("Đang leo lên ghế lái...")
-                    local boarded, reason = BoardBoat(boat, seat)
-                    if reason == "occupied" then
-                        UpdateStatus("Ghế lái đang có người ngồi...")
-                    elseif boarded then
-                        IsSailing = true
-                        LastStuckCheckPos = seat.Position
-                        LastStuckTime = tick()
-                        SuppressBoatMovers(boat)
-                        UpdateStatus("Đã lên thuyền, bắt đầu lái...")
-                    end
-                else
-                    if not IsSailing then
-                        IsSailing = true
-                        LastStuckCheckPos = seat.Position
-                        LastStuckTime = tick()
-                        SuppressBoatMovers(boat)
-                    end
-                    UpdateStatus("Đang lái Lv6 | " .. RadarStatusText)
-                end
+                StopSailing()
+                UpdateStatus("Hãy tự ngồi vào ghế lái thuyền")
             end
         else
-            IsBoarding = false
             StopSailing()
             UpdateStatus("Đang chờ Sea Dungeon xuất hiện...")
         end
@@ -1241,7 +1052,7 @@ CreateToggle("Auto Sea Dungeon", 75, Config.Enabled, function(val)
     end
 end)
 
-CreateToggle("Auto Mua & Lái Thuyền Lv6", 113, Config.AutoSail, function(val)
+CreateToggle("Auto Lái Thuyền Lv6", 113, Config.AutoSail, function(val)
     Config.AutoSail = val
     if not val then
         IsBoarding = false
