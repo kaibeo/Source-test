@@ -822,8 +822,13 @@ local function FindDungeonEntrance()
                         local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
                         local click = obj:FindFirstChildWhichIsA("ClickDetector", true)
                         local touch = part:FindFirstChildOfClass("TouchTransmitter") or obj:FindFirstChildWhichIsA("TouchTransmitter", true)
-                        CachedEntPart, CachedEntPrompt, CachedEntClick, CachedEntTouch = part, prompt, click, touch
-                        return part, prompt, click, touch
+                        -- Chỉ nhận cổng đã hiện thật: nhìn thấy được, tương tác được và ở gần
+                        local _, myRoot = GetChar()
+                        if myRoot and part.Transparency < 1 and (prompt or click or touch)
+                            and (part.Position - myRoot.Position).Magnitude < 1000 then
+                            CachedEntPart, CachedEntPrompt, CachedEntClick, CachedEntTouch = part, prompt, click, touch
+                            return part, prompt, click, touch
+                        end
                     end
                 end
             end
